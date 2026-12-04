@@ -2,17 +2,19 @@
 // (the Roblox WobbloClient + WobbloShop server, squeezed into one single-player page)
 import { C } from "./config.js";
 import { World, makeRng } from "./world.js";
-import { Renderer, drawPreview, FONT } from "./render.js";
+import { Renderer, drawPreview, FONT, lerpHex } from "./render.js";
 import { S } from "./shop.js";
 import { Q } from "./quests.js";
 import { D } from "./daily.js";
 import { LV } from "./levels.js";
 import { sfx, unlockAudio, setVolume } from "./sound.js";
 import { buildMap, openCard, closeCard } from "./saga.js";
+import { Juice } from "./juice.js";
 
 const $ = (id) => document.getElementById(id);
 const cv = $("cv");
 const R = new Renderer(cv);
+const J = new Juice();
 const CW = C.CW, CH = C.CH;
 
 // ------------------------------------------------------------------ saving (this device only)
@@ -101,20 +103,50 @@ function applySettings() {
 
 // ------------------------------------------------------------------ layout
 let dpr = 1, vw = 0, vh = 0, wide = false;
+// where the score goes: "side" (big text right of the cup), "below" (big number under the cup, phones), "plate" (on the cup)
+const scoreSpot = { mode: "plate", x: 0, y: 0, fs: 26 };
+const safeProbe = document.createElement("div");
+safeProbe.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+document.body.appendChild(safeProbe);
 function layout() {
   dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   vw = window.innerWidth; vh = window.innerHeight;
   cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
-  const top = 50; // room for the level / daily banner
-  const pad = 10;
-  const s = Math.min((vw - 2 * pad) / CW, (vh - top - pad) / CH);
+  const cs = getComputedStyle(safeProbe);
+  const sT = parseFloat(cs.paddingTop) || 0, sB = parseFloat(cs.paddingBottom) || 0;
+  const sL = parseFloat(cs.paddingLeft) || 0, sR = parseFloat(cs.paddingRight) || 0;
+  const portrait = vh > vw * 1.2;
+  // phones: room for the chips + level banner on top, and the cup as wide as the screen allows
+  const top = sT + (portrait ? 98 : 50);
+  const bot = sB + (portrait ? 10 : 10);
+  const pad = portrait ? 5 : 10;
+  const sW = (vw - sL - sR - 2 * pad) / CW;
+  const sH = (vh - top - bot) / CH;
+  let s = Math.min(sW, sH);
   const w = CW * s, h = CH * s;
-  const x = (vw - w) / 2, y = top + (vh - top - pad - h) / 2;
-  R.layout(x, y, s);
+  const x = sL + (vw - sL - sR - w) / 2;
+  let y = top + (vh - top - bot - h) / 2;
   wide = x > w * 0.3;
+  scoreSpot.mode = wide ? "side" : "plate";
+  if (!wide) {
+    const free = vh - top - bot - h;
+    if (free >= 76) {
+      // a big score under the cup; the cup sits a bit above the middle of what's left
+      const zone = Math.min(free, Math.max(76, Math.min(190, free * 0.62)));
+      y = top + (free - zone) * 0.45;
+      scoreSpot.mode = "below";
+      scoreSpot.fs = Math.max(34, Math.min(70, zone * 0.5, vw * 0.16));
+      scoreSpot.x = vw / 2;
+      scoreSpot.y = y + h + Math.min(zone * 0.5, scoreSpot.fs * 0.5 + 26);
+    }
+  }
+  R.layout(x, y, s);
+  if (scoreSpot.mode === "plate") { scoreSpot.x = x + CW / 2 * s; scoreSpot.y = y + ((C.WB + CH) / 2 + 2) * s; scoreSpot.fs = 26 * s; }
+  else if (scoreSpot.mode === "side") { const fs = Math.min(w * 0.17, 140); scoreSpot.x = x + w + w * 0.04 + fs / 2; scoreSpot.y = y + h / 2; scoreSpot.fs = fs; }
   $("menuBtn").style.display = wide ? "none" : "";
 }
 window.addEventListener("resize", layout);
+window.addEventListener("orientationchange", () => setTimeout(layout, 120));
 layout();
 
 // big side texts when there's room (left 'wobblo' = menu button), else score on the cup's bottom plate
@@ -131,11 +163,12 @@ ui.drawSides = (g, d) => {
   g.fillText("wobblo", 0, 0);
   g.restore();
   g.save();
-  g.fillStyle = "#313131";
+  g.fillStyle = J.pop > 0 ? lerpHex("#313131", J.popCol, Math.min(1, J.pop) * 0.7) : "#313131";
   g.font = "900 " + fs * d + "px " + FONT;
   g.textAlign = "center"; g.textBaseline = "middle";
   g.translate((R.ox + w + w * 0.04 + fs / 2) * d, (R.oy + h / 2) * d);
   g.rotate(Math.PI / 2);
+  g.scale(J.popScale(), J.popScale());
   const txt = String(Math.floor(shown));
   const mw = g.measureText(txt).width;
   if (mw > h * 0.9 * d) g.scale(h * 0.9 * d / mw, h * 0.9 * d / mw);
@@ -144,11 +177,22 @@ ui.drawSides = (g, d) => {
 };
 let sideHover = false;
 ui.drawPlate = (g) => {
-  if (wide || !world) return;
+  if (scoreSpot.mode !== "plate" || !world) return;
+  const k = J.popScale();
+  g.save();
+  g.translate(CW / 2, (C.WB + CH) / 2 + 2);
+  g.scale(k, k);
   g.font = "900 26px " + FONT;
   g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillStyle = "#c9c9c9";
-  g.fillText(String(Math.floor(shown)), CW / 2, (C.WB + CH) / 2 + 2);
+  g.fillStyle = J.pop > 0 ? lerpHex("#c9c9c9", J.popCol, Math.min(1, J.pop) * 0.8) : "#c9c9c9";
+  g.fillText(String(Math.floor(shown)), 0, 0);
+  g.restore();
+};
+// screen-space layer: big score under the cup on phones + orbs, ripples, danger glow
+ui.drawTop = (g) => {
+  if (!world) return;
+  if (scoreSpot.mode === "below") J.drawScore(g, scoreSpot.x, scoreSpot.y, scoreSpot.fs, Math.floor(shown).toLocaleString("en-US"), "score");
+  J.draw(g, vw, vh);
 };
 function onSideText(px, py) {
   if (!wide) return false;
@@ -237,6 +281,7 @@ function startGame(m, n) {
   showMenu(false);
   showOver(false);
   R.particles = []; R.floaters = []; R.waves = [];
+  J.reset();
   R.views.clear();
   hudKey = "";
   updateDailyHud();
@@ -350,6 +395,7 @@ function handleEvents() {
       save.totals.merges++;
       if (ev.y < 140) save.totals.top++;
       onMerge(ev.level, ev.y < 140);
+      if (ev.level > run.maxL && ev.level >= 6) bigBanner(ev);
       run.maxL = Math.max(run.maxL, ev.level);
       if (lvl && lvl.d.lv != null && ev.level >= lvl.d.lv) run.madeAt++;
     }
@@ -364,11 +410,27 @@ function handleEvents() {
       joltT = 0;
     }
     R.burst(ev.x, ev.y, ev.level, pts);
+    mergeJuice(ev, pts);
     if (hintStep === 2 && !ev.max) { hintStep = 3; hint(null); save.tut = true; store(); }
   }
   world.events.length = 0;
   world.hits.length = 0;
   questScore();
+}
+
+// orbs fly from the merge into the score; the score only counts up as they land
+function mergeJuice(ev, pts) {
+  const L = Math.min(ev.level, C.MAXL);
+  const col = R.palette[L] || C.COLORS[L];
+  const sx = R.ox + ev.x * R.scale, sy = R.oy + ev.y * R.scale;
+  J.merge(sx, sy, pts, col, L, scoreSpot.x, scoreSpot.y, save.set.fx === false);
+  if (L >= 5 && navigator.vibrate) try { navigator.vibrate(Math.min(30, 6 + L * 2)); } catch (e) { /* */ }
+}
+// first time this run a big blob shows up: a quick pop over the cup
+function bigBanner(ev) {
+  const L = Math.min(ev.level, C.MAXL);
+  const col = R.palette[L] || C.COLORS[L];
+  J.banner(String(C.NUMS[L]) + "!", "new biggest blob", col, R.ox + CW / 2 * R.scale, R.oy + CH * 0.42 * R.scale);
 }
 
 // ---- quests
@@ -473,18 +535,23 @@ function endRunStats() {
 }
 
 // ------------------------------------------------------------------ input
-let pressX = 0, pressY = 0, zipStep = -1, activePointer = null;
+let pressX = 0, pressY = 0, zipStep = -1, activePointer = null, dragK = 1;
 const AIM_NOTES = [0, 2, 4, 7, 9, 12];
-function aimAt(x, y, quiet) {
-  const dx = x - pressX, dy = y - pressY;
-  const len = Math.sqrt(dx * dx + dy * dy);
+// drag length is measured on screen. phones need a longer drag for full power (small screen, fast thumbs),
+// so a touch drag counts as if the cup was at least TOUCH_SCALE big.
+const TOUCH_SCALE = 1.22;
+function aimAt(sx, sy, quiet) {
+  const dx = sx - pressX, dy = sy - pressY;
+  const len = Math.sqrt(dx * dx + dy * dy) / dragK;
   if (len > 1) ui.aim.ang = Math.atan2(dy, dx);
+  const [x, y] = R.toArena(sx, sy);
   ui.aim.len = len; ui.aim.px = x; ui.aim.py = y;
+  ui.aim.p = Math.min(1, Math.max(0, (len - C.THROW_MIN_DRAG) / (C.THROW_MAX_DRAG - C.THROW_MIN_DRAG)));
   ui.maxLen = Math.max(ui.maxLen, len);
   if (!quiet) {
     if (len < C.THROW_MIN_DRAG) zipStep = -1;
     else {
-      const p = Math.min(1, Math.max(0, (len - C.THROW_MIN_DRAG) / (C.THROW_MAX_DRAG - C.THROW_MIN_DRAG)));
+      const p = ui.aim.p;
       // 6 soft rising notes while you pull back (was a fast 20-step "zipper")
       const st = Math.min(5, Math.floor(p * 6));
       if (st > zipStep) sfx("aim", 0.85 * Math.pow(2, AIM_NOTES[st] / 12), 0.7 + 0.3 * p);
@@ -493,34 +560,53 @@ function aimAt(x, y, quiet) {
   }
   return len;
 }
+// which row blob a press means: near the row, the closest one sideways (big touch area);
+// lower down in the cup it's "drag anywhere" for the selected one
+function pickAt(x, y, touch) {
+  const row = world.blobs.filter((b) => b.onBar && Math.abs(b.cy - C.BAR_Y) <= C.HH + 30);
+  if (!row.length) return null;
+  const zone = C.BAR_Y + C.HH + (touch ? 70 : 34);
+  if (y > zone || y < -60) return null;
+  const pad = touch ? Math.max(14, 22 / R.scale) : 10;
+  let best = null, bd = 1e9;
+  for (const b of row) {
+    const half = Math.max(b.maxx - b.minx, 30) / 2;
+    const d = Math.abs(x - b.cx) - half;
+    if (d < bd) { bd = d; best = b; }
+  }
+  return bd <= pad ? best : null;
+}
 cv.addEventListener("pointerdown", (e) => {
   unlockAudio();
   if (onSideText(e.clientX, e.clientY) && state === "play") { sfx("click"); openMenu("main"); return; }
   if (state !== "play" || ui.dragging) return;
   if (e.button === 2) return;
   if (lvl && lvl.d.limitKind === "throws" && throwsLeft() <= 0) return;
+  const touch = e.pointerType !== "mouse";
   const [x, y] = R.toArena(e.clientX, e.clientY);
-  const hit = world.barBlobAt(x, y);
+  const hit = pickAt(x, y, touch);
   const b = hit || world.sel;
   if (!b) return;
-  pressX = x; pressY = y;
+  if (hit) world.pick = hit; // tapping a blob keeps it picked
+  pressX = e.clientX; pressY = e.clientY;
+  dragK = touch ? Math.max(R.scale, TOUCH_SCALE) : R.scale;
   ui.maxLen = 0;
   world.lockSel = b;
   ui.sel = b; ui.dragging = true; ui.hov = null;
   activePointer = e.pointerId;
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* */ }
   zipStep = -1;
-  aimAt(x, y, true);
+  aimAt(e.clientX, e.clientY, true);
+  J.ripple(e.clientX, e.clientY);
   sfx("hold");
 });
 cv.addEventListener("pointermove", (e) => {
   if (e.pointerType === "mouse") sideHover = onSideText(e.clientX, e.clientY);
   if (ui.dragging && e.pointerId === activePointer) {
-    const [x, y] = R.toArena(e.clientX, e.clientY);
-    aimAt(x, y);
+    aimAt(e.clientX, e.clientY);
   } else if (state === "play" && e.pointerType === "mouse") {
     const [x, y] = R.toArena(e.clientX, e.clientY);
-    const h = world.barBlobAt(x, y);
+    const h = pickAt(x, y, false);
     if (h && h !== ui.hov) sfx("hover", 1, 0.6);
     ui.hov = h;
   }
@@ -534,12 +620,12 @@ function release(e, cancel) {
   const b = ui.sel;
   ui.sel = null;
   if (cancel || !b || !b.onBar || !world.blobs.includes(b)) return;
-  const [x, y] = R.toArena(e.clientX, e.clientY);
-  const len = aimAt(x, y, true);
+  const len = aimAt(e.clientX, e.clientY, true);
   if (len > C.THROW_MIN_DRAG) {
     const speed = C.THROW_PER_PX * Math.min(len, C.THROW_MAX_DRAG);
     world.throw(b, Math.cos(ui.aim.ang), Math.sin(ui.aim.ang), speed);
     run.throws++;
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (err) { /* */ }
     if (lvl) { hudKey = ""; if (lvl.d.limitKind === "throws" && throwsLeft() <= 0) lvl.endT = run.t; }
     if (hintStep === 1) { hintStep = 2; hint("same numbers merge!  don't let the blobs push both side bumpers in"); }
   }
@@ -610,8 +696,13 @@ function frame(now) {
       if (warnT <= 0) { sfx("warn", 1 + p * 0.45); warnT = Math.max(0.2, 0.8 - p * 0.6); }
     } else warnT = 0;
   }
-  // score rolls up to the real one
-  if (shown < score) shown = Math.min(score, shown + Math.max(1, (score - shown) * Math.min(1, dt * 10)));
+  // score rolls up to what has landed (orbs), and never lags behind once they're all in
+  if (J.orbs.length === 0 || state !== "play") J.bank = score;
+  J.bank = Math.min(J.bank, score);
+  if (shown < J.bank) shown = Math.min(J.bank, shown + Math.max(1, (J.bank - shown) * Math.min(1, dt * 9)));
+  if (shown > score) shown = score;
+  J.danger = state === "play" && world ? Math.max(0, Math.min(1, (world.full - 0.55) / 0.4)) : 0;
+  J.step(dt, scoreSpot);
   // cup jolt on big merges
   if (joltT < 0.25 && save.set.shake !== false) {
     joltT += dt;
@@ -1168,5 +1259,5 @@ document.fonts?.ready?.then(() => R.views.clear());
 boot();
 // test hook (only with ?debug in the address)
 if (location.search.includes("debug")) {
-  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; } };
+  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot };
 }

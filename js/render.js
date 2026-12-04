@@ -65,6 +65,36 @@ function pill(g, x, y, w, h) {
   g.closePath();
 }
 
+// side pad: the visible part of the stadium (2 circles + straight bit) poking out of the wall,
+// with a rounded fillet where it meets the wall instead of a sharp corner
+function padPath(g, k, bx) {
+  const R = C.BR, h = C.BUMP_H, cy = C.PORT_Y;
+  const wall = k === 0 ? WL : WR;
+  const sgn = k === 0 ? 1 : -1;            // +1: bump grows to the right
+  const depth = sgn * (bx - wall) + R;     // how far it sticks out
+  const F = 14;                            // fillet size
+  g.beginPath();
+  if (depth <= 2) { g.rect(wall - sgn * 20, cy - 1, sgn * 21, 2); return; }
+  // angle on the circle where it crosses the wall
+  const c = max(-1, min(1, (wall - bx) / (R * sgn))); // cos of angle from bump direction
+  const a0 = Math.acos(c);                 // 0 = tip, PI/2 = straight up/down
+  const aF = max(0, a0 - min(0.6, F / R)); // where the fillet joins the circle
+  const P = (yc, a, up) => [bx + sgn * R * cos(a), yc + (up ? -1 : 1) * R * sin(a)];
+  const yT = cy - h, yB = cy + h;
+  const wy = (yc, up) => yc + (up ? -1 : 1) * R * sin(a0);
+  const behind = wall - sgn * 30;
+  g.moveTo(behind, wy(yT, true) - F - 4);
+  g.lineTo(wall, wy(yT, true) - F);
+  let [px, py] = P(yT, aF, true);
+  g.quadraticCurveTo(wall, wy(yT, true), px, py);
+  // top circle down to the tip, straight bit, bottom circle back out
+  if (sgn > 0) { g.arc(bx, yT, R, -aF, 0, false); g.lineTo(bx + R, yB); g.arc(bx, yB, R, 0, aF, false); }
+  else { g.arc(bx, yT, R, PI + aF, PI, true); g.lineTo(bx - R, yB); g.arc(bx, yB, R, PI, PI - aF, true); }
+  g.quadraticCurveTo(wall, wy(yB, false), wall, wy(yB, false) + F);
+  g.lineTo(behind, wy(yB, false) + F + 4);
+  g.closePath();
+}
+
 const labelCache = new Map();
 
 export class Renderer {
@@ -132,6 +162,7 @@ export class Renderer {
     this.drawWaves();
     this.drawFx();
     if (ui.drawPlate) ui.drawPlate(g);
+    if (ui.drawTop) { g.setTransform(dpr, 0, 0, dpr, 0, 0); ui.drawTop(g); }
   }
 
   drawCup(world, ui) {
@@ -180,16 +211,17 @@ export class Renderer {
       pill(g, k === 0 ? WL : WR - ww, 8, ww, 8);
       g.fillStyle = r > 0.97 ? "#e6e6e6" : "#8a8a8a"; g.fill();
     }
-    // bumpers (pads), clipped to the inside
+    // bumpers (pads): soft round bumps with rounded corners where they meet the wall
     g.save();
     g.beginPath(); g.rect(WL, WT, WR - WL, WB - WT); g.clip();
     for (let k = 0; k < 2; k++) {
       const o = world.bumpers[k];
       const hot = min(1, o.d / C.B_MAX);
       const bx = world.bumperX(k);
-      pill(g, bx - C.BR, C.PORT_Y - C.BR - C.BUMP_H, 2 * C.BR, 2 * (C.BR + C.BUMP_H));
-      g.fillStyle = lerpHex(BUMP_COL, "#e2544a", hot); g.fill();
+      padPath(g, k, bx);
       g.lineWidth = 7; g.strokeStyle = "#3a3a46"; g.stroke();
+      const col = lerpHex(BUMP_COL, "#e2544a", hot);
+      g.fillStyle = col; g.fill();
     }
     g.restore();
     // spawn lights
@@ -441,6 +473,16 @@ export class Renderer {
     g.beginPath(); g.arc(aim.px, aim.py, 15, 0, 2 * PI); g.fill();
     g.fillStyle = "#ffffff";
     g.beginPath(); g.arc(aim.px, aim.py, 4, 0, 2 * PI); g.fill();
+    // power ring around the finger: fills up as you drag further, green at full power
+    const pw = aim.p || 0;
+    if (pw > 0) {
+      g.lineCap = "round";
+      g.lineWidth = 4;
+      g.strokeStyle = "rgba(255,255,255,0.18)";
+      g.beginPath(); g.arc(aim.px, aim.py, 24, 0, 2 * PI); g.stroke();
+      g.strokeStyle = pw >= 1 ? "#5cf03a" : "#ffffff";
+      g.beginPath(); g.arc(aim.px, aim.py, 24, -PI / 2, -PI / 2 + pw * 2 * PI); g.stroke();
+    }
     if (!full) return;
     const dx = cos(aim.ang), dy = sin(aim.ang);
     const x0 = b.cx + dx * 14, y0 = b.cy + dy * 14;
