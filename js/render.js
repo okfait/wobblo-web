@@ -1,6 +1,7 @@
 // Draws the Wobblo world on a canvas (ported from the Roblox Renderer: same cup, same blob look,
 // skins, merge effects + the glass shockwave). Everything is drawn in game units.
 import { C } from "./config.js";
+import { drawTwistBg, drawStoneMarks, drawMark, STONE } from "./twists.js";
 
 const CW = C.CW, CH = C.CH, BEAD = C.BEAD;
 const WL = C.WL, WR = C.WR, WT = C.WT, WB = C.WB;
@@ -215,6 +216,8 @@ export class Renderer {
       g.translate(-CW / 2, -CH);
     }
     this.drawCup(world, ui);
+    this.tt = (this.tt || 0) + dt;
+    if (world && world.obst) drawTwistBg(g, world, this.cup, this.tt);
     if (world) {
       g.save();
       g.beginPath();
@@ -309,11 +312,11 @@ export class Renderer {
 
   // ------------------------------------------------------------ blobs
   makeView(b) {
-    const col = this.palette[b.level] || C.COLORS[b.level];
+    const col = b.stone ? STONE.col : this.palette[b.level] || C.COLORS[b.level];
     let sk = this.skin;
     if (this.lite) sk = { outline: sk.outline, see: sk.see, eyes: sk.eyes, label: sk.label };
     const edge = sk.outline || "#000000";
-    const fillCol = sk.see ? toHex(lerpHex(col, "#000000", sk.see)) : col;
+    const fillCol = b.stone ? STONE.fill : sk.see ? toHex(lerpHex(col, "#000000", sk.see)) : col;
     const baseOw = BEAD + (sk.outline ? C.OUTLINE_SKIN : C.OUTLINE);
     return { col, fillCol, edge, sk, baseOw, la: null, pa: null };
   }
@@ -484,6 +487,8 @@ export class Renderer {
       g.fillStyle = "#ffffff";
       g.beginPath(); g.arc(px, py, 0.055 * maxR, 0, 2 * PI); g.fill();
     }
+    if (b.stone) { drawStoneMarks(g, b); return; }
+    if (b.mark) drawMark(g, b, this.tt || 0);
     // number (+ eyes): turns with the blob, slowly pulled back to straight
     const la = b.onBar ? 0 : (v.la == null ? b.ang : v.la);
     const dim = !isSel && (b.onBar || b.fresh > 0) && !still;

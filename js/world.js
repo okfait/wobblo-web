@@ -177,6 +177,64 @@ function freeRun(a, b) {
   return [start, cnt];
 }
 
+// LEVEL TWISTS (web only): blob shapes. A shape = a small polygon grown by a round corner,
+// resampled to n points with the same skin length as a circle (perimeter 2*PI at radius 1).
+const SHAPES = {
+  square: { v: [[-1, -1], [1, -1], [1, 1], [-1, 1]], rc: 0.45 },
+  tri: { v: [[0, -1.25], [1.08, 0.62], [-1.08, 0.62]], rc: 0.42 },
+  pill: { v: [[-1, 0], [1, 0]], rc: 0.85 },
+  rock: { v: [[-0.9, -0.7], [0.3, -1.05], [1.05, -0.35], [0.85, 0.75], [-0.2, 1.05], [-1.05, 0.3]], rc: 0.55 },
+};
+const shapeCache = new Map();
+export function shapeOffsets(kind, n) {
+  const key = kind + "|" + n;
+  if (shapeCache.has(key)) return shapeCache.get(key);
+  const S = SHAPES[kind], rc = S.rc, m = S.v.length;
+  let V = S.v, sa = 0;
+  for (let i = 0; i < m; i++) { const a = V[i], b = V[(i + 1) % m]; sa += a[0] * b[1] - b[0] * a[1]; }
+  if (sa < 0) V = V.slice().reverse();
+  const pts = [];
+  const sgn = 1;
+  for (let i = 0; i < m; i++) {
+    const p = V[(i + m - 1) % m], c = V[i], q = V[(i + 1) % m];
+    // outward normals of the edges in and out of this corner
+    const nIn = norm(c[0] - p[0], c[1] - p[1], sgn), nOut = norm(q[0] - c[0], q[1] - c[1], sgn);
+    let a0 = atan2(nIn[1], nIn[0]), a1 = atan2(nOut[1], nOut[0]);
+    if (m === 2) { a0 = i === 0 ? PI / 2 : -PI / 2; a1 = a0 + PI; }
+    let da = a1 - a0;
+    while (da <= 0) da += 2 * PI;
+    if (m === 2) da = PI;
+    const k = max(2, Math.ceil(da / 0.1));
+    for (let j = 0; j <= k; j++) { const a = a0 + da * j / k; pts.push([c[0] + rc * cos(a), c[1] + rc * sin(a)]); }
+  }
+  const K = pts.length, cum = [0];
+  for (let i = 1; i <= K; i++) { const a = pts[i - 1], b = pts[i % K]; cum[i] = cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  const P = cum[K], sc = 2 * PI / P;
+  let mx = 0, my = 0;
+  for (const q of pts) { mx += q[0]; my += q[1]; }
+  mx /= K; my /= K;
+  const sx = new Float64Array(n), sy = new Float64Array(n);
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const want = i / n * P;
+    while (k < K - 1 && cum[k + 1] < want) k++;
+    const a = pts[k], b = pts[(k + 1) % K], seg = cum[k + 1] - cum[k];
+    const u = seg > 1e-9 ? (want - cum[k]) / seg : 0;
+    sx[i] = (a[0] + (b[0] - a[0]) * u - mx) * sc;
+    sy[i] = (a[1] + (b[1] - a[1]) * u - my) * sc;
+  }
+  // centre exactly on (0,0): any leftover offset would push the blob along like a little engine
+  let ax = 0, ay = 0;
+  for (let i = 0; i < n; i++) { ax += sx[i]; ay += sy[i]; }
+  for (let i = 0; i < n; i++) { sx[i] -= ax / n; sy[i] -= ay / n; }
+  let A = 0;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; A += sx[i] * sy[j] - sx[j] * sy[i]; }
+  const out = { sx, sy, k: abs(A) / 2 / PI };
+  shapeCache.set(key, out);
+  return out;
+}
+function norm(dx, dy, sgn) { const l = Math.hypot(dx, dy) || 1; return [sgn * dy / l, -sgn * dx / l]; }
+
 export class World {
   constructor() {
     this.blobs = [];
@@ -203,6 +261,14 @@ export class World {
     this.shoveT = 0;
     this.continues = 0;
     this.pops = [];
+    // level twists (web only): obstacles in the cup, blob shapes, stones, wind, slippery floor
+    this.obst = [];
+    this.time = 0;
+    this.wind = 0;
+    this.fric = null;
+    this.shapes = null;
+    this.cleared = 0;
+    this.breaks = [];
     // candidate bead pairs (rebuilt every frame)
     this.np = 0;
     this.PA = []; this.PI = []; this.PB = []; this.PJ = [];
@@ -251,7 +317,25 @@ export class World {
       b.px[i] = b.x[i]; b.py[i] = b.y[i];
       b.vx[i] = vx; b.vy[i] = vy;
     }
+    const sh = this.shapes && this.shapes(level);
+    if (sh) this.setShape(b, sh);
     this.blobs.push(b);
+    return b;
+  }
+
+  setShape(b, kind, stiff) {
+    const o = shapeOffsets(kind, b.n);
+    b.shape = kind; b.sx = o.sx; b.sy = o.sy; b.shapeK = o.k; b.shapeStiff = stiff || 0.05;
+  }
+
+  // a stone: never merges, cracks when a merge happens right next to it
+  makeStone(x, y, level, hp) {
+    const b = this.makeBlob(x, y, level, 0, 0, 0.9);
+    b.stone = hp;
+    b.stoneMax = hp;
+    this.setShape(b, "rock", 0.3);
+    b.cool = 1e9;
+    bbox(b);
     return b;
   }
 
@@ -416,6 +500,7 @@ export class World {
         inn = min(inn, exp(-C.BAR_DAMP * dt));
       } else {
         pushy = grav;
+        if (this.wind) pushx += this.wind * dt;
         if (b.rowHit && b.cy > BAR_Y - HH) pushy += C.ROW_SQUEEZE * dt;
         if (b.driveT > 0) {
           const k = min(1, 22 * dt);
@@ -436,10 +521,11 @@ export class World {
           sc += ux[i] * qy - uy[i] * qx;
         }
         const th = atan2(sc, sd), cs = cos(th), sn = sin(th);
-        const r = sqrt(max(area(b), 1) / PI);
+        const shp = b.shape && !b.onBar;
+        const r = sqrt(max(area(b), 1) / PI / (shp ? b.shapeK : 1));
         const k = C.FLY_SPRING * fly * dt;
         for (let i = 0; i < n; i++) {
-          const rx = ux[i] * r, ry = uy[i] * r;
+          const rx = (shp ? b.sx[i] : ux[i]) * r, ry = (shp ? b.sy[i] : uy[i]) * r;
           vx[i] += (cx + rx * cs - ry * sn - x[i]) * k;
           vy[i] += (cy + rx * sn + ry * cs - y[i]) * k;
         }
@@ -485,6 +571,7 @@ export class World {
       const alpha = b.onBar ? b.alpha * 0.3 : b.alpha;
       const lam = -(A - At) / (sum + alpha / dt2);
       for (let i = 0; i < n; i++) { x[i] += gx[i] * lam; y[i] += gy[i] * lam; }
+      if (b.shape && !b.onBar && !b.tangled) this.holdShape(b);
       if (b.tangled) {
         let cx = 0, cy = 0;
         for (let i = 0; i < n; i++) { cx += x[i]; cy += y[i]; }
@@ -514,7 +601,7 @@ export class World {
 
     // 3. bead against bead, with friction
     const PA = this.PA, PI_ = this.PI, PB = this.PB, PJ = this.PJ, PWA = this.WA, PWB = this.WB, SOFT = this.SOFT, FR = this.FR;
-    const mu = C.FRICTION, cap = C.BORN_CAP;
+    const mu = this.fric != null ? C.FRICTION * this.fric : C.FRICTION, cap = C.BORN_CAP;
     for (let p = 0; p < this.np; p++) {
       const A = PA[p], i = PI_[p], B = PB[p], j = PJ[p];
       const Ax = A.x, Ay = A.y, Bx = B.x, By = B.y;
@@ -563,7 +650,8 @@ export class World {
 
     // 4. walls, bumpers, bar row
     const xl = WL + BEAD, xr = WR - BEAD, yt = WT + BEAD, yb = WB - BEAD;
-    const wmu = C.WALL_FRICTION;
+    const wmu = this.fric != null ? C.WALL_FRICTION * this.fric : C.WALL_FRICTION;
+    const obst = this.obst, nob = obst.length;
     const bumps = this.bumpers;
     const BRB = C.BR + BEAD;
     const bx1 = this.bumperX(0), bx2 = this.bumperX(1);
@@ -614,6 +702,26 @@ export class World {
             }
           }
         }
+        if (nob && !bar) {
+          for (let q = 0; q < nob; q++) {
+            const o = obst[q];
+            if (xi < o.minx || xi > o.maxx || yi < o.miny || yi > o.maxy) continue;
+            const ex = o.x2 - o.x1, ey = o.y2 - o.y1;
+            let u = o.l2 > 0 ? ((xi - o.x1) * ex + (yi - o.y1) * ey) / o.l2 : 0;
+            u = u < 0 ? 0 : u > 1 ? 1 : u;
+            const dx = xi - (o.x1 + ex * u), dy = yi - (o.y1 + ey * u);
+            const dd = dx * dx + dy * dy, R = o.r + BEAD;
+            if (dd < R * R) {
+              const d = sqrt(dd) + 1e-9, nx = dx / d, ny = dy / d, pen = R - d;
+              xi += nx * pen; yi += ny * pen;
+              const sx = xi - px[i], sy = yi - py[i];
+              const sn = sx * nx + sy * ny, tx = sx - sn * nx, ty = sy - sn * ny;
+              const tl = sqrt(tx * tx + ty * ty) + 1e-9, f = min(1, wmu * pen / tl);
+              xi -= tx * f; yi -= ty * f;
+              b.hit = true;
+            }
+          }
+        }
         if (clampRow) {
           if (yi < blo) yi = blo; else if (yi > bhi) yi = bhi;
         }
@@ -659,6 +767,37 @@ export class World {
         }
       }
     }
+  }
+
+  // pull a shaped blob gently toward its shape (best-fit turn, same size as its air says)
+  holdShape(b) {
+    const n = b.n, x = b.x, y = b.y, sx = b.sx, sy = b.sy;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) { cx += x[i]; cy += y[i]; }
+    cx /= n; cy /= n;
+    let sd = 0, sc = 0;
+    for (let i = 0; i < n; i++) {
+      const qx = x[i] - cx, qy = y[i] - cy;
+      sd += sx[i] * qx + sy[i] * qy;
+      sc += sx[i] * qy - sy[i] * qx;
+    }
+    const th = atan2(sc, sd), cs = cos(th), sn = sin(th);
+    const r = b.rr * b.g * sqrt(max(0.2, b.infl / b.shapeK));
+    const k = b.shapeStiff;
+    for (let i = 0; i < n; i++) {
+      const rx = sx[i] * r, ry = sy[i] * r;
+      x[i] += (cx + rx * cs - ry * sn - x[i]) * k;
+      y[i] += (cy + rx * sn + ry * cs - y[i]) * k;
+    }
+  }
+
+  // static bars / pegs inside the cup: [x1, y1, x2, y2, radius] (x2,y2 = x1,y1 for a round peg)
+  setObstacles(list) {
+    this.obst = list.map(([x1, y1, x2, y2, r]) => ({
+      x1, y1, x2, y2, r, l2: (x2 - x1) ** 2 + (y2 - y1) ** 2,
+      minx: min(x1, x2) - r - BEAD - 1, maxx: max(x1, x2) + r + BEAD + 1,
+      miny: min(y1, y2) - r - BEAD - 1, maxy: max(y1, y2) + r + BEAD + 1,
+    }));
   }
 
   bumperX(k) {
@@ -714,16 +853,36 @@ export class World {
     const gone = new Set();
     for (let p = 0; p < np; p++) {
       const A = PA[p], B = PB[p];
-      if (A !== B && A.level === B.level && !gone.has(A) && !gone.has(B)
+      if (A !== B && A.level === B.level && !gone.has(A) && !gone.has(B) && !A.stone && !B.stone
         && A.grace <= 0 && B.grace <= 0 && A.cool <= 0 && B.cool <= 0) {
         const i = PI_[p], j = PJ[p];
         const dx = A.x[i] - B.x[j], dy = A.y[i] - B.y[j];
         if (dx * dx + dy * dy < R2) { gone.add(A); gone.add(B); this.merge(A, B); }
       }
     }
+    if (this.cracked) {
+      for (const s of this.cracked) gone.add(s);
+      this.cracked = null;
+    }
     if (gone.size) {
       this.blobs = this.blobs.filter((b) => !gone.has(b));
       this.np = 0;
+    }
+  }
+
+  // a merge right next to a stone cracks it; it breaks when out of hits
+  crackStones(nb, A, B) {
+    if (A.mark) this.cleared++;
+    if (B.mark) this.cleared++;
+    for (const s of this.blobs) {
+      if (!s.stone || s.stone <= 0) continue;
+      if (!(bboxHit(s, A, 14) || bboxHit(s, B, 14) || bboxHit(s, nb, 10))) continue;
+      s.stone--;
+      s.flash = s.flashMax = 0.35;
+      if (s.stone <= 0) {
+        (this.cracked ||= []).push(s);
+        this.breaks.push({ x: s.cx, y: s.cy, level: s.level, broke: true });
+      } else this.breaks.push({ x: s.cx, y: s.cy, level: s.level, broke: false });
     }
   }
 
@@ -909,6 +1068,7 @@ export class World {
         this.rowMorph(nb);
       }
     }
+    this.crackStones(nb, A, B);
     this.events.push({ x, y, level: L, max: false });
   }
 
@@ -1032,6 +1192,8 @@ export class World {
   // ------------------------------------------------------------ frame
   step(dt) {
     this.frame++;
+    this.time += dt;
+    if (this.gust) this.wind = this.gust * sin(this.time * 2 * PI / 7);
     for (const b of this.blobs) bbox(b);
     this.barGather();
     this.buildPairs();
@@ -1110,7 +1272,7 @@ export class World {
       const bb = b.band || HH;
       const br = (b.melt && bb > bt) ? C.TOP_MELT_SQUEEZE : 25;
       b.band = bb + max(-br * dt, min(25 * dt, bt - bb));
-      let it = 1;
+      let it = b.shapeK || 1;
       if (b.onBar) it = b.sel ? C.BARA_SEL[b.level] : C.BARA[b.level] * C.BAR_SLACK;
       b.infl += (it - b.infl) * min(1, dt * (b.melt ? C.MELT_SPEED : b.onBar ? 12 : 7));
       b.ang = angleOf(b);

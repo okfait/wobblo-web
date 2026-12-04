@@ -467,6 +467,13 @@ function handleEvents() {
   if (hapL > 0) H.merge(hapL, hapP);
   world.events.length = 0;
   world.hits.length = 0;
+  // level stones cracking / breaking
+  for (const br of world.breaks) {
+    R.burst(br.x, br.y, br.broke ? 6 : 2, 0);
+    sfx("fold", br.broke ? 0.7 : 1.1, br.broke ? 1 : 0.7);
+    if (br.broke) { joltA = Math.max(joltA, 6); joltT = 0; }
+  }
+  world.breaks.length = 0;
   questScore();
 }
 
@@ -815,7 +822,7 @@ function updateDailyHud() {
       const gb = $("lvGoal"), cv2 = lh.querySelector(".lvBlob");
       cv2.style.display = d.kind === "make" || d.kind === "makeN" ? "" : "none";
       if (d.kind === "make" || d.kind === "makeN") blobCanvas(cv2, look(), d.lv, 62, 50);
-      lh.querySelector(".lvGoalL").textContent = d.kind === "make" ? "make" : d.kind === "makeN" ? "make " + d.count : d.kind === "score" ? "points" : "merges";
+      lh.querySelector(".lvGoalL").textContent = LV.goalWord(d);
       gb.style.display = d.kind === "make" ? "none" : "";
       lh.querySelector(".lvLimL").textContent = isTime ? "time left" : "throws left";
       lh.classList.remove("in"); void lh.offsetWidth; lh.classList.add("in");
@@ -955,6 +962,8 @@ function goalTile(d, mark, foot) {
   if (d.kind === "make") Object.assign(t, { word: "make", blob: d.lv });
   else if (d.kind === "makeN") Object.assign(t, { word: "make", blob: d.lv, big: "×" + d.count });
   else if (d.kind === "score") Object.assign(t, { big: fmtK(d.score), foot: "points" });
+  else if (d.kind === "clear") Object.assign(t, { big: String(d.marks), foot: "blobs to clear" });
+  else if (d.kind === "stones") Object.assign(t, { big: String(d.stones), foot: d.stones === 1 ? "stone to break" : "stones to break" });
   else Object.assign(t, { big: String(d.merges), foot: "merges" });
   if (foot) t.foot = foot;
   return t;

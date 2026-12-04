@@ -41,3 +41,16 @@
 - top-left button says "back" now, brighter + bigger, shown on every screen size
 - squishy button presses + blob droplets on click, menu screens slide in row by row, old screen fades out, map nodes pop in
 - language: settings > language (english / română). page also works with safari / chrome "translate page" (lang set, real text)
+
+## Chapters play differently (2026-12-04)
+- **Every chapter has its own mechanic now** (was mostly "make an X in N throws" with gravity changes):
+  1. squishy start: the basics, plus a first "clear the floor" level
+  2. floor puzzles: the cup starts with a layout (stairs, castle, pyramid, fortress...). Goal: merge away every glowing starting blob
+  3. weird cups: a big peg, shelves, a wall in the middle, a funnel, pins, a hump, a tilted bar, pockets, zigzag shelves
+  4. shape shifters: square blobs, long blobs, triangle blobs, and "every number its own shape"
+  5. wild weather: low gravity, heavy gravity, gusts of wind that switch sides, slippery ice, and combos
+  6. rock bottom: grey stones that never merge; a merge right next to one cracks it (1-3 hits). Goal: break every stone
+- New goal kinds: clear the starting blobs, break the stones (plus make / make several / points / merges)
+- Level cards list what's special as chips (cup, shapes, weather, stones). Map scenery matches the new chapters
+- Limits re-tuned: a bot played every level 8 times; limit = 75th percentile x a factor that gets tighter each chapter (bosses tighter)
+

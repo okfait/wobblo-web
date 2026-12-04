@@ -391,10 +391,14 @@ function scenery(map, G, c, a, b, palette, open, gates) {
     }
     const y = spot(x, size);
     if (y == null) continue;
-    const cls = c === 2 ? "float" : c === 3 ? "heavy" : c === 4 ? "big" : "wob";
-    add(x, y, lv, cls);
+    const cls = c === 4 ? "float" : c === 5 ? "big" : "wob";
+    // chapter looks: shapes in shape shifters, grey stones in rock bottom
+    const SH = ["border-radius:24%;", "border-radius:999px;width:" + Math.round(size * 1.7) + "px;margin-left:" + Math.round(-size * 0.35) + "px;", "border-radius:0;clip-path:polygon(50% 4%,98% 92%,2% 92%);"];
+    let css = c === 3 ? SH[i % 3] : "";
+    if (c === 5 && i % 3 !== 1) css = "background:#5a5a6a;color:transparent;border-radius:38% 46% 42% 50%;";
+    add(x, y, lv, cls, { css });
   }
-  if (c === 3) {
+  if (c === 4) {
     // heavy rain: falling streaks
     for (let i = 0; i < Math.round((b - a) / 40); i++) {
       const s = el("div", "rain");
@@ -402,7 +406,7 @@ function scenery(map, G, c, a, b, palette, open, gates) {
       map.appendChild(s);
     }
   }
-  if (c === 2) {
+  if (c === 4) {
     for (let i = 0; i < Math.round((b - a) / 70); i++) {
       const s = el("div", "bub");
       const z = 6 + r() * 12;
