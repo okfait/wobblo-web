@@ -5,3 +5,6 @@ Squishy blob merge game. Throw blobs from the top row, same numbers merge, don't
 Browser port of the Roblox game Wobblo (v1.8). Plays on phones and PCs, no install. Progress saves in your browser.
 
 Play: open `index.html` through any web server (GitHub Pages serves it as-is, no build step).
+
+
+Sounds: Kenney (kenney.nl), CC0. Level limits in `js/levels_tuned.js` come from a bot playing each level a few times.

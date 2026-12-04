@@ -6,6 +6,7 @@ import { Renderer, drawPreview, FONT } from "./render.js";
 import { S } from "./shop.js";
 import { Q } from "./quests.js";
 import { D } from "./daily.js";
+import { LV } from "./levels.js";
 import { sfx, unlockAudio, setVolume } from "./sound.js";
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +21,7 @@ function freshSave() {
     v: 1, coins: 0, owned: {}, equip: { ...S.DEFAULT }, bestLevel: 0,
     best: { blobs: 0, empty: 0, daily: 0 }, totals: { games: 0, merges: 0, top: 0, time: 0 },
     fastest: [], q: {}, streak: { day: 0, last: -1 }, daily: { day: -1, score: 0, played: false },
-    set: { vol: 100, perf: "auto", fx: true, shake: true, fps: false }, tut: false,
+    set: { vol: 100, perf: "auto", fx: true, shake: true, fps: false }, tut: false, levels: {},
   };
 }
 let save = freshSave();
@@ -33,6 +34,7 @@ try {
     save.best = Object.assign(freshSave().best, d.best || {});
     save.totals = Object.assign(freshSave().totals, d.totals || {});
     save.equip = Object.assign({ ...S.DEFAULT }, d.equip || {});
+    save.levels = Object.assign({}, d.levels || {});
   }
 } catch (e) { /* private mode etc: plays without saving */ }
 let saveT = null;
@@ -50,6 +52,7 @@ let mode = "blobs";
 let score = 0, shown = 0;
 let run = null;
 let dailyInfo = null;
+let lvl = null; // current level: { d, extra, buys, endT, won }
 let autoLite = false;
 const ui = { sel: null, hov: null, dragging: false, aim: { ang: Math.PI / 2, len: 0, px: 0, py: 0 }, maxLen: 0 };
 
@@ -67,6 +70,24 @@ function applyLook() {
   document.documentElement.style.setProperty("--page", L.cup.page);
   document.body.style.background = L.cup.page;
   document.querySelector('meta[name="theme-color"]').setAttribute("content", L.cup.page);
+  menuBlobs(L);
+}
+// slow floating blobs behind the menu (the menu itself is solid, the game doesn't show through)
+function menuBlobs(L) {
+  const bg = $("menuBg");
+  bg.innerHTML = "";
+  const n = 11;
+  for (let i = 0; i < n; i++) {
+    const lv = [0, 1, 2, 3, 4, 5, 6, 7, 2, 4, 8][i];
+    const d = Math.round(C.RAD[lv] * 2.2);
+    const el = document.createElement("div");
+    el.className = "mb";
+    el.textContent = C.NUMS[lv];
+    const dur = 18 + (i * 7) % 13;
+    el.style.cssText = `width:${d}px;height:${d}px;left:calc(${((i * 37) % 100)}% - ${d / 2}px);background:${L.colors.palette[lv]};` +
+      `font:900 ${Math.round(d * 0.36)}px ${FONT};animation-duration:${dur}s, ${2.2 + (i % 4) * 0.5}s;animation-delay:${-((i * 5.3) % dur)}s, ${-i * 0.4}s;--y:${(i * 29) % 90}%`;
+    bg.appendChild(el);
+  }
 }
 function applySettings() {
   const s = save.set;
@@ -83,7 +104,7 @@ function layout() {
   dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   vw = window.innerWidth; vh = window.innerHeight;
   cv.width = Math.round(vw * dpr); cv.height = Math.round(vh * dpr);
-  const top = vw < 700 || vh > vw ? 50 : 14;
+  const top = 50; // room for the level / daily banner
   const pad = 10;
   const s = Math.min((vw - 2 * pad) / CW, (vh - top - pad) / CH);
   const w = CW * s, h = CH * s;
@@ -186,14 +207,19 @@ function hint(text) {
 
 // ------------------------------------------------------------------ game start / over
 function newRun() {
-  return { merges: 0, top: 0, made: new Array(C.MAXL + 2).fill(0), firsts: new Array(C.MAXL + 2).fill(0), t: 0, counted: false, paid: 0, maxes: 0 };
+  return { merges: 0, top: 0, made: new Array(C.MAXL + 2).fill(0), firsts: new Array(C.MAXL + 2).fill(0), t: 0, counted: false, paid: 0, maxes: 0, throws: 0, maxL: 0, madeAt: 0 };
 }
 
-function startGame(m) {
+function startGame(m, n) {
   mode = m;
   world = new World();
   dailyInfo = null;
-  if (m === "daily") {
+  lvl = null;
+  if (m === "level") {
+    const d = LV.get(n);
+    lvl = { d, extra: 0, buys: 0, endT: null, won: false };
+    LV.setup(world, d);
+  } else if (m === "daily") {
     const day = D.today();
     dailyInfo = D.info(day);
     world.rng = makeRng(dailyInfo.seed);
@@ -210,6 +236,7 @@ function startGame(m) {
   showOver(false);
   R.particles = []; R.floaters = []; R.waves = [];
   R.views.clear();
+  hudKey = "";
   updateDailyHud();
   if (!save.tut) { hintStep = 1; hint("drag anywhere to aim, let go to throw"); }
 }
@@ -219,6 +246,7 @@ function gameOver() {
   gameActive = false;
   ui.sel = null; ui.dragging = false;
   hint(null);
+  if (mode === "level") { levelEnd(false, "cup full!"); return; }
   const best = save.best[mode] || 0;
   const newBest = score > best && mode !== "daily" && best > 0;
   if (score > best) save.best[mode] = score;
@@ -238,7 +266,9 @@ function gameOver() {
 function showOver(on, info) {
   const o = $("over");
   if (!on) { o.className = "overlay"; return; }
+  $("overScore").className = "";
   $("overScore").textContent = score.toLocaleString("en-US");
+  $("overNew").textContent = "new best!";
   $("overBest").textContent = mode === "daily" ? "daily cup #" + dailyInfo.n + " · come back tomorrow" : "best " + (save.best[mode] || 0).toLocaleString("en-US");
   $("overCoins").textContent = info.coins > 0 ? "+" + info.coins + " coins" : "";
   $("overNew").classList.remove("show");
@@ -316,9 +346,12 @@ function handleEvents() {
       save.totals.merges++;
       if (ev.y < 140) save.totals.top++;
       onMerge(ev.level, ev.y < 140);
+      run.maxL = Math.max(run.maxL, ev.level);
+      if (lvl && lvl.d.lv != null && ev.level >= lvl.d.lv) run.madeAt++;
     }
     if (played < 2) {
-      sfx("merge", Math.max(0.55, 1.45 * Math.pow(0.92, ev.level)), 0.8 + Math.min(0.3, ev.level * 0.03));
+      sfx(ev.level % 3 === 2 ? "merge2" : "merge", Math.max(0.55, 1.4 * Math.pow(0.93, ev.level)) * (0.97 + Math.random() * 0.06), 0.8 + Math.min(0.3, ev.level * 0.03));
+      if (ev.level >= 6) sfx("thud", 1.2 - Math.min(0.4, (ev.level - 6) * 0.08), 0.4 + Math.min(0.5, (ev.level - 6) * 0.1));
       played++;
     }
     if (ev.level >= 3) {
@@ -458,6 +491,7 @@ cv.addEventListener("pointerdown", (e) => {
   if (onSideText(e.clientX, e.clientY) && state === "play") { sfx("click"); openMenu("main"); return; }
   if (state !== "play" || ui.dragging) return;
   if (e.button === 2) return;
+  if (lvl && lvl.d.limitKind === "throws" && throwsLeft() <= 0) return;
   const [x, y] = R.toArena(e.clientX, e.clientY);
   const hit = world.barBlobAt(x, y);
   const b = hit || world.sel;
@@ -500,6 +534,8 @@ function release(e, cancel) {
     world.throw(b, Math.cos(ui.aim.ang), Math.sin(ui.aim.ang), speed);
     sfx("throw", 0.85 + 0.35 * Math.min(1, len / C.THROW_MAX_DRAG));
     sfx("hold", 0.72, 0.9);
+    run.throws++;
+    if (lvl) { hudKey = ""; if (lvl.d.limitKind === "throws" && throwsLeft() <= 0) lvl.endT = run.t; }
     if (hintStep === 1) { hintStep = 2; hint("same numbers merge!  don't let the blobs push both side bumpers in"); }
   }
 }
@@ -532,6 +568,7 @@ document.addEventListener("pointerdown", unlockAudio, { once: false, passive: tr
 
 // ------------------------------------------------------------------ loop
 const STEP = 1 / 60;
+const menuEl = $("menu");
 let acc = 0, last = performance.now();
 let warnT = 0, lastBump = [0, 0];
 const perf = { t: 0, frames: 0 };
@@ -557,9 +594,10 @@ function frame(now) {
       if (st > lastBump[k] && st > 0) sfx("press", 0.8 + st * 0.15, 0.7);
       lastBump[k] = st;
     }
-    if (mode === "daily") updateDailyHud();
+    if (mode === "daily" || mode === "level") updateDailyHud();
     if (dailyInfo && dailyInfo.id === "rush" && run.t >= D.RUSH) world.over = true;
-    if (world.over) { endRunStats(); gameOver(); }
+    if (lvl) levelTick();
+    if (state === "play" && world.over) { endRunStats(); gameOver(); }
     if (world.full > 0.6) {
       const p = (world.full - 0.6) / 0.4;
       warnT -= dt;
@@ -574,7 +612,7 @@ function frame(now) {
     const p = joltA * Math.sin(Math.PI * Math.min(1, joltT / 0.25));
     R.jolt.x = -p * 0.33; R.jolt.y = p;
   } else { R.jolt.x = 0; R.jolt.y = 0; joltT = Math.max(joltT, 0.25); }
-  R.render(world, ui, dpr, state === "play" ? dt : dt);
+  if (!menuEl.classList.contains("show")) R.render(world, ui, dpr, dt);
   // fps (+ auto performance mode)
   perf.frames++; perf.t += dt;
   if (perf.t >= 0.5) {
@@ -589,8 +627,25 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+let hudKey = "";
 function updateDailyHud() {
   const box = $("daily");
+  if (mode === "level" && lvl && state !== "menu") {
+    box.style.display = "block";
+    const d = lvl.d;
+    const [h, need] = LV.progress(d, run, score);
+    const left = d.limitKind === "time" ? Q.mmss(Math.max(0, timeLeft())) + " left" : throwsLeft() + (throwsLeft() === 1 ? " throw left" : " throws left");
+    const prog = need > 1 ? "  ·  " + h.toLocaleString("en-US") + "/" + need.toLocaleString("en-US") : "";
+    const key = d.n + left + prog;
+    if (key === hudKey) return;
+    hudKey = key;
+    $("dailyTop").textContent = "level " + d.n + "  ·  " + LV.goalText(d);
+    $("dailyTop").style.color = LV.CHAPTERS[d.chapter].color;
+    $("dailyLine").textContent = left + prog;
+    $("dailyLine").style.color = (d.limitKind === "time" ? timeLeft() < 15 : throwsLeft() <= 3) ? "#ff4d5e" : "";
+    return;
+  }
+  $("dailyTop").style.color = ""; $("dailyLine").style.color = "";
   if (mode !== "daily" || !dailyInfo || state === "menu") { box.style.display = "none"; return; }
   box.style.display = "block";
   $("dailyTop").textContent = "daily cup #" + dailyInfo.n + "  ·  " + dailyInfo.name;
@@ -599,6 +654,120 @@ function updateDailyHud() {
   $("dailyLine").textContent = line;
 }
 
+// ------------------------------------------------------------------ levels
+function throwsLeft() { return lvl.d.limit + lvl.extra - run.throws; }
+function timeLeft() { return lvl.d.limit + lvl.extra - run.t; }
+function levelTick() {
+  const d = lvl.d;
+  const [h, need] = LV.progress(d, run, score);
+  if (h >= need) { levelEnd(true); return; }
+  if (d.limitKind === "time" && timeLeft() <= 0) { levelEnd(false, "time's up!"); return; }
+  // out of throws: give the last blob a few seconds to land and merge
+  if (d.limitKind === "throws" && throwsLeft() <= 0 && lvl.endT != null && run.t - lvl.endT > 3) levelEnd(false, "out of throws!");
+}
+function levelEnd(won, reason) {
+  const d = lvl.d;
+  state = "over";
+  gameActive = false;
+  ui.sel = null; ui.dragging = false;
+  hint(null);
+  endRunStats();
+  save.bestLevel = Math.max(save.bestLevel, world.best);
+  let coins = 0, stars = 0, newStars = 0;
+  if (won) {
+    lvl.won = true;
+    const left = d.limitKind === "time" ? Math.max(0, timeLeft()) : Math.max(0, throwsLeft());
+    stars = lvl.extra > 0 ? 1 : LV.stars(d, left);
+    const had = save.levels[d.n] || 0;
+    newStars = Math.max(0, stars - had);
+    if (!had) coins += d.reward;
+    coins += newStars * 15;
+    save.levels[d.n] = Math.max(had, stars);
+    save.coins += coins;
+    sfx("win");
+  } else sfx("over");
+  store(true);
+  refreshChips();
+  $("daily").style.display = "none";
+  showLevelOver(won, reason, stars, coins);
+}
+function showLevelOver(won, reason, stars, coins) {
+  const d = lvl.d;
+  const o = $("over");
+  $("overNew").textContent = won ? (d.boss ? "boss beaten!" : "level complete!") : "";
+  $("overNew").classList.remove("show");
+  const sc = $("overScore");
+  sc.className = won ? "stars" : "txt";
+  if (won) {
+    sc.innerHTML = "";
+    for (let i = 0; i < 3; i++) { const st = document.createElement("span"); st.textContent = "★"; sc.appendChild(st); }
+  } else sc.textContent = reason;
+  $("overBest").textContent = "level " + d.n + "  ·  " + LV.goalText(d);
+  $("overCoins").textContent = coins > 0 ? "+" + coins + " coins" : "";
+  $("overCont").textContent = "";
+  $("contBtns").innerHTML = "";
+  const btns = $("overBtns");
+  btns.innerHTML = "";
+  if (won) {
+    setTimeout(() => {
+      if (state !== "over") return;
+      $("overNew").classList.add("show");
+      const r = $("overNew").getBoundingClientRect();
+      confetti(r.left + r.width / 2, r.top + r.height / 2, 30);
+    }, 700);
+    // stars pop in one by one
+    [...sc.children].forEach((st, i) => setTimeout(() => {
+      if (state !== "over" || i >= stars) return;
+      st.classList.add("on");
+      sfx("star", 1 + i * 0.12);
+    }, 900 + i * 330));
+    const next = d.n < LV.COUNT ? mkPill("next level", () => startGame("level", d.n + 1), "var(--green)") : null;
+    btns.append(...[next, mkPill("map", () => { showOver(false); openMenu("levels"); })].filter(Boolean));
+    if (stars < 3) $("overCont").textContent = d.limitKind === "time" ? "finish faster for more stars" : "finish with throws to spare for more stars";
+  } else {
+    levelExtras(reason);
+    btns.append(mkPill("retry", () => startGame("level", d.n), "var(--green)"), mkPill("map", () => { showOver(false); openMenu("levels"); }));
+  }
+  o.className = "overlay show" + (won ? " win" : "");
+  requestAnimationFrame(() => {
+    o.classList.add("anim1");
+    setTimeout(() => { if (state === "over") o.classList.add("anim2"); }, 300);
+    setTimeout(() => { if (state === "over") o.classList.add("anim3"); }, 600);
+  });
+}
+// ran out: buy more throws / time, or the usual pop-blobs continues when the cup is full
+function levelExtras(reason) {
+  const d = lvl.d, box = $("contBtns");
+  box.innerHTML = "";
+  if (reason === "cup full!") { refreshCont(); return; }
+  if (lvl.buys >= LV.EXTRA_COST.length) return;
+  const price = LV.EXTRA_COST[lvl.buys];
+  const can = save.coins >= price;
+  const label = d.limitKind === "time" ? "+" + LV.EXTRA.time + " seconds" : "+" + LV.EXTRA.throws + " throws";
+  $("overCont").textContent = "so close?  (only 1 star if you buy)";
+  const p = mkPill(label, () => {
+    if (save.coins < price) { sfx("nope"); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
+    save.coins -= price;
+    store(true); refreshChips(); sfx("buy");
+    lvl.buys++;
+    lvl.extra += d.limitKind === "time" ? LV.EXTRA.time : LV.EXTRA.throws;
+    lvl.endT = null;
+    hudKey = "";
+    state = "play"; gameActive = true;
+    showOver(false);
+    updateDailyHud();
+  }, "#e6e6ea", d.limitKind === "time" ? "rec_watch" : "hand_tap");
+  if (!can) p.classList.add("cant");
+  const cost = document.createElement("span");
+  cost.className = "cost";
+  cost.innerHTML = `<img src="img/p_coins1.webp" alt="">` + price;
+  cost.style.color = can ? "var(--green)" : "#ff4d5e";
+  p.appendChild(cost);
+  box.appendChild(p);
+}
+function starsTotal() { let t = 0; for (const k in save.levels) t += save.levels[k]; return t; }
+function levelsDone() { let n = 0; while (save.levels[n + 1]) n++; return n; }
+
 // ------------------------------------------------------------------ menu
 function mkPill(text, fn, color, iconL, iconR) {
   const b = document.createElement(fn ? "button" : "div");
@@ -606,7 +775,7 @@ function mkPill(text, fn, color, iconL, iconR) {
   b.innerHTML = (iconL ? `<img class="l" src="img/${iconL}.webp" alt="">` : "") + `<span></span>` + (iconR ? `<img class="r" src="img/${iconR}.webp" alt="">` : "");
   b.querySelector("span").textContent = text;
   if (color) b.style.color = color;
-  if (fn) b.addEventListener("click", (e) => { e.stopPropagation(); unlockAudio(); sfx("click", text === "back" ? 0.62 : 1); fn(b); });
+  if (fn) b.addEventListener("click", (e) => { e.stopPropagation(); unlockAudio(); sfx(text === "back" || text === "map" ? "back" : "click"); fn(b); });
   return b;
 }
 function gap() { const g = document.createElement("div"); g.className = "gap"; return g; }
@@ -646,8 +815,14 @@ function view(v, keepScroll) {
   refreshChips();
 
   if (v === "main") {
-    if (gameActive) add(mkPill("resume", resume, "var(--green)"));
-    add(mkPill(gameActive ? "new game" : "start game", () => view("mode"), "var(--green)", "play_pile", "play_land"));
+    if (gameActive) add(mkPill(mode === "level" && lvl ? "resume level " + lvl.d.n : "resume", resume, "var(--green)"));
+    const lp = mkPill("levels", () => view("levels"), "#c56cff", "quest_check", "rec_medal");
+    const st = document.createElement("small");
+    st.className = "sub";
+    st.textContent = levelsDone() + "/" + LV.COUNT + "  ·  " + starsTotal() + " ★";
+    lp.querySelector("span").appendChild(st);
+    add(lp);
+    add(mkPill(gameActive ? "endless  ·  new game" : "endless", () => view("mode"), "var(--green)", "play_pile", "play_land"));
     const dInfo = D.info(D.today());
     const playedToday = save.daily.day === D.today() && save.daily.played;
     add(mkPill(playedToday ? "daily cup  ·  done" : "daily cup", () => view("daily"), "var(--pink)", "daily_sun", "daily_glass"));
@@ -664,6 +839,70 @@ function view(v, keepScroll) {
     r2.append(mkPill("how to play", () => view("howto")), mkPill("settings", () => view("settings")));
     add(r2);
     void dInfo;
+  } else if (v === "levels") {
+    add(head("levels", "#c56cff"));
+    const sc = document.createElement("div");
+    sc.className = "scroll map";
+    const done = levelsDone();
+    let cur = null;
+    LV.CHAPTERS.forEach((ch, c) => {
+      const h = document.createElement("div");
+      h.className = "qsec";
+      h.innerHTML = `<div></div><span></span>`;
+      h.children[0].textContent = (c + 1) + ". " + ch.name;
+      h.children[0].style.color = ch.color;
+      let got = 0;
+      for (let i = 1; i <= LV.PER; i++) got += save.levels[c * LV.PER + i] || 0;
+      h.children[1].textContent = got + "/" + LV.PER * 3 + " ★";
+      sc.appendChild(h);
+      const t = document.createElement("div");
+      t.className = "text";
+      t.textContent = ch.desc;
+      sc.appendChild(t);
+      const grid = document.createElement("div");
+      grid.className = "lvgrid";
+      for (let i = 1; i <= LV.PER; i++) {
+        const n = c * LV.PER + i;
+        const d = LV.get(n);
+        const b = document.createElement("button");
+        const stars = save.levels[n] || 0;
+        const open = n <= done + 1;
+        b.className = "lvb" + (stars ? " done" : "") + (!open ? " locked" : "") + (n === done + 1 ? " cur" : "") + (d.boss ? " boss" : "");
+        b.style.setProperty("--c", ch.color);
+        b.innerHTML = `<b></b><i></i>`;
+        b.querySelector("b").textContent = open ? n : "🔒";
+        b.querySelector("i").textContent = stars ? "★".repeat(stars) + "☆".repeat(3 - stars) : d.boss ? "boss" : "";
+        b.addEventListener("click", () => {
+          unlockAudio();
+          if (!open) { sfx("nope"); note("beat level " + (done + 1) + " first", "var(--gold)"); return; }
+          sfx("click");
+          view("lv_" + n);
+        });
+        if (n === done + 1) cur = b;
+        grid.appendChild(b);
+      }
+      sc.appendChild(grid);
+    });
+    add(sc);
+    add(mkPill("back", () => view("main")));
+    if (!changed || keepScroll) sc.scrollTop = prevScroll;
+    else if (cur) requestAnimationFrame(() => { sc.scrollTop = Math.max(0, cur.offsetTop - sc.offsetTop - sc.clientHeight / 2 + 30); });
+  } else if (v.startsWith("lv_")) {
+    const n = Number(v.slice(3));
+    const d = LV.get(n), ch = LV.CHAPTERS[d.chapter];
+    add(head((d.boss ? "boss · " : "") + "level " + n, ch.color));
+    add(mkPill(LV.goalText(d), null, "#e6e6ea", "quest_scroll"));
+    add(mkPill(LV.limitText(d), null, "#bdbdbd", d.limitKind === "time" ? "rec_watch" : "hand_tap"));
+    add(textLine(LV.twistText(d)));
+    const stars = save.levels[n] || 0;
+    const sd = document.createElement("div");
+    sd.className = "stars small";
+    for (let i = 0; i < 3; i++) { const st = document.createElement("span"); st.textContent = "★"; if (i < stars) st.className = "on"; sd.appendChild(st); }
+    add(sd);
+    add(textLine(stars ? "best: " + stars + " star" + (stars > 1 ? "s" : "") + "  ·  more to spare = more stars" : "first clear: +" + d.reward + " coins"));
+    add(gap());
+    add(mkPill("play", () => startGame("level", n), "var(--green)", "play_pile", "play_land"));
+    add(mkPill("back", () => view("levels")));
   } else if (v === "mode") {
     add(mkPill("start with blobs", () => startGame("blobs"), "var(--text)", "mode_pile"));
     add(mkPill("start empty", () => startGame("empty"), "var(--text)", "mode_cup"));
@@ -718,6 +957,7 @@ function view(v, keepScroll) {
     stat("best · with blobs", save.best.blobs.toLocaleString("en-US"));
     stat("best · start empty", save.best.empty.toLocaleString("en-US"));
     if (save.daily.day === D.today()) stat("today's daily cup", (save.daily.score || 0).toLocaleString("en-US"));
+    stat("levels", levelsDone() + "/" + LV.COUNT + "  ·  " + starsTotal() + " ★");
     stat("biggest blob", save.bestLevel > 0 ? C.NUMS[save.bestLevel].toLocaleString("en-US") : "-");
     stat("games", save.totals.games.toLocaleString("en-US"));
     stat("merges", save.totals.merges.toLocaleString("en-US"));
@@ -765,6 +1005,7 @@ function view(v, keepScroll) {
       "you can throw UP at the row to merge with a blob up there",
       "game over when the pile pushes BOTH side bumpers in",
       "1 coin per 100 points, spend them in the shop or on continues",
+      "levels: hit the goal before you run out of throws or time. more to spare = more stars",
     ].forEach((t) => add(mkPill(t, null, "#bdbdbd")));
     list.querySelectorAll(".pill").forEach((p) => { p.classList.add("small"); });
     add(gap());
@@ -952,5 +1193,5 @@ document.fonts?.ready?.then(() => R.views.clear());
 boot();
 // test hook (only with ?debug in the address)
 if (location.search.includes("debug")) {
-  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); } };
+  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; } };
 }
