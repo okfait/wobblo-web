@@ -68,13 +68,16 @@ function pill(g, x, y, w, h) {
 
 // side pad: a plain circle whose centre sits on (or behind, when pushed in) the wall.
 // the cup clips it, so you see a clean round half-circle poking out
+// ease out with overshoot (0..1 -> 0..1, peaks a bit above 1)
+function backOut(p, k = 1.7) { const q = p - 1; return 1 + q * q * ((k + 1) * q + k); }
+
 function padPath(g, k, bx) {
   g.beginPath();
   g.arc(bx, C.PORT_Y, C.BR, 0, 2 * PI);
 }
 
 const labelCache = new Map();
-const INTRO_DROP = 0.42, INTRO_PLAY = 0.75, INTRO_END = 1.7;
+const INTRO_SET = 0.32, INTRO_PLAY = 0.8, INTRO_END = 1.9;
 
 export class Renderer {
   constructor(canvas) {
@@ -100,9 +103,10 @@ export class Renderer {
     this.onLand = null;
   }
 
-  // the cup falls in from the top, lands with a squash + wobble, the level name pops over it
+  // new level: the cup rises in softly, the blobs pop in one after another (left to right),
+  // the level name types itself in with a coloured chapter tag under it, then floats away.
   startIntro(title, sub, subCol) {
-    this.intro = { t: 0, title, sub, subCol, landed: false };
+    this.intro = { t: 0, title, sub, subCol, landed: false, order: null };
   }
   get introOn() { return !!this.intro && this.intro.t < INTRO_PLAY; }
 
@@ -113,20 +117,11 @@ export class Renderer {
     if (I) {
       I.t += dt;
       const t = I.t;
-      if (t < INTRO_DROP) {
-        const p = t / INTRO_DROP;
-        const top = -(this.oy / this.scale + CH + 60);
-        y = top * (1 - p * p);                 // falls faster and faster
-        r = -0.1 * (1 - p);
-        sx = 1 - 0.06 * p; sy = 1 + 0.08 * p;  // stretched while falling
-      } else {
-        if (!I.landed) { I.landed = true; if (this.onLand) this.onLand(); this.landDust(); }
-        const k = t - INTRO_DROP;
-        const sq = 0.16 * Math.exp(-k * 6.5) * cos(k * 21);
-        sx = 1 + sq; sy = 1 - sq;
-        r = 0.045 * Math.exp(-k * 5) * sin(k * 15);
-        y = -10 * Math.exp(-k * 7) * abs(sin(k * 13));
-      }
+      const p = min(1, t / 0.5);
+      const s = 0.9 + 0.1 * backOut(p, 1.4);    // grows in with a small soft overshoot
+      sx = s; sy = s;
+      y = 28 * Math.pow(1 - p, 3);              // and drifts up into place
+      if (t >= INTRO_SET && !I.landed) { I.landed = true; if (this.onLand) this.onLand(); }
       if (t > INTRO_END) this.intro = null;
       any = true;
     }
@@ -138,42 +133,110 @@ export class Renderer {
     if (abs(L.x) + abs(L.y) + abs(L.r) * 100 > 0.02) { x += L.x; y += L.y; r += L.r; any = true; }
     return any ? { x, y, r, sx, sy } : null;
   }
-
-  landDust() {
-    if (this.fxOff) return;
-    for (let i = 0; i < 22; i++) {
-      const side = i % 2 ? 1 : -1;
-      const sp = 120 + random() * 260;
-      this.addP({
-        x: CW / 2 + side * (CW * 0.2 + random() * CW * 0.28), y: CH - 4,
-        vx: side * sp, vy: -50 - random() * 170, g: 520, decay: 1.6 + random() * 0.8,
-        s: 6 + random() * 10, col: random() < 0.5 ? "#3a3a46" : "#2c2c35",
-      });
+  // cup fade-in during the intro
+  introAlpha() {
+    const I = this.intro;
+    return I ? min(1, I.t / 0.28) : 1;
+  }
+  // per-blob pop-in scale during the intro (row first, left to right, then the ones already in the cup)
+  introBlobScale(world, b) {
+    const I = this.intro;
+    if (!I || I.t > 1.2) return 1;
+    if (!I.order) {
+      const list = world.blobs.slice().sort((p, q) => (q.onBar ? 1 : 0) - (p.onBar ? 1 : 0) || p.cx - q.cx);
+      I.order = new Map(list.map((bb, i) => [bb.id, i]));
     }
+    const i = I.order.get(b.id);
+    if (i == null) return 1;
+    const k = (I.t - (0.18 + min(i, 10) * 0.045)) / 0.28;
+    return k <= 0 ? 0 : k >= 1 ? 1 : backOut(k, 2.2);
+  }
+
+  // soft light bloom behind the cup in the chapter colour (screen space)
+  drawIntroGlow(g, dpr) {
+    const I = this.intro;
+    if (!I || this.fxOff || I.t > 1.1) return;
+    const p = I.t / 1.1;
+    const cx = (this.ox + CW * this.scale / 2) * dpr, cy = (this.oy + CH * this.scale * 0.55) * dpr;
+    const R0 = CW * this.scale * dpr * (0.45 + 0.55 * (1 - Math.pow(1 - p, 2)));
+    const [r, gg, b] = hexRgb(I.subCol && I.subCol[0] === "#" ? I.subCol : "#8a8aa0");
+    const a = 0.32 * sin(PI * min(1, p * 1.25));
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, R0);
+    gr.addColorStop(0, "rgba(" + r + "," + gg + "," + b + "," + a + ")");
+    gr.addColorStop(1, "rgba(" + r + "," + gg + "," + b + ",0)");
+    g.fillStyle = gr;
+    g.fillRect(cx - R0, cy - R0, R0 * 2, R0 * 2);
   }
 
   drawIntroText(g, dpr) {
     const I = this.intro;
-    if (!I || !I.title || I.t < INTRO_DROP - 0.05) return;
-    const k = I.t - (INTRO_DROP - 0.05);
-    const outT = INTRO_END - INTRO_DROP - 0.25;
-    const a = k < outT ? 1 : max(0, 1 - (k - outT) / 0.25);
-    const pop = k < 0.35 ? 0.4 + 0.6 * (1 - Math.pow(1 - k / 0.35, 3)) + 0.18 * sin(k / 0.35 * PI) : 1 + 0.03 * sin(k * 4);
-    const cx = (this.ox + CW * this.scale / 2) * dpr, cy = (this.oy + CH * this.scale * 0.5) * dpr;
-    const fs = min(CW * this.scale * 0.17, 80) * dpr;
+    if (!I || !I.title) return;
+    const t = I.t;
+    const OUT0 = 1.38, OUT1 = INTRO_END - 0.05;
+    const out = t < OUT0 ? 0 : min(1, (t - OUT0) / (OUT1 - OUT0));
+    const outE = out * out * (3 - 2 * out);
+    const cx = (this.ox + CW * this.scale / 2) * dpr;
+    const fs = min(CW * this.scale * 0.16, 76) * dpr;
+    const cy = (this.oy + CH * this.scale * 0.42) * dpr - outE * fs * 0.6;
     g.save();
-    g.globalAlpha = a;
-    g.translate(cx, cy);
-    g.scale(pop, pop);
-    g.textAlign = "center"; g.textBaseline = "middle";
-    g.font = "900 " + fs + "px " + FONT;
+    g.textAlign = "left"; g.textBaseline = "middle";
     g.lineJoin = "round";
-    g.lineWidth = fs * 0.16; g.strokeStyle = "#000"; g.strokeText(I.title, 0, 0);
-    g.fillStyle = "#ffffff"; g.fillText(I.title, 0, 0);
+    // dark soft spot behind the words so they read over the blobs
+    const scrim = 0.6 * min(1, t / 0.2) * (1 - outE);
+    if (scrim > 0.01) {
+      const R0 = fs * 3.2;
+      const gr = g.createRadialGradient(cx, cy + fs * 0.3, 0, cx, cy + fs * 0.3, R0);
+      gr.addColorStop(0, "rgba(0,0,0," + scrim + ")");
+      gr.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = gr;
+      g.fillRect(cx - R0, cy + fs * 0.3 - R0, R0 * 2, R0 * 2);
+    }
+    // title: letters rise in one by one with a little bounce
+    g.font = "900 " + fs + "px " + FONT;
+    const chars = [...I.title];
+    const ws = chars.map((c) => g.measureText(c).width);
+    const total = ws.reduce((a, b) => a + b, 0);
+    let x = cx - total / 2;
+    g.lineWidth = fs * 0.15;
+    chars.forEach((c, i) => {
+      const k = (t - 0.1 - i * 0.035) / 0.32;
+      if (k > 0) {
+        const kk = min(1, k);
+        const a = min(1, kk * 2.2) * (1 - outE);
+        const yy = (1 - backOut(kk, 2.4)) * fs * 0.55;
+        const sc = 0.6 + 0.4 * backOut(kk, 2.4);
+        g.save();
+        g.globalAlpha = a;
+        g.translate(x + ws[i] / 2, cy + yy);
+        g.scale(sc, sc);
+        g.strokeStyle = "#000"; g.strokeText(c, -ws[i] / 2, 0);
+        g.fillStyle = "#ffffff"; g.fillText(c, -ws[i] / 2, 0);
+        g.restore();
+      }
+      x += ws[i];
+    });
+    // chapter tag: a coloured pill that stretches open under the title
     if (I.sub) {
-      g.font = "900 " + fs * 0.38 + "px " + FONT;
-      g.lineWidth = fs * 0.1; g.strokeText(I.sub, 0, fs * 0.72);
-      g.fillStyle = I.subCol || "#9a9a9a"; g.fillText(I.sub, 0, fs * 0.72);
+      const k = (t - 0.34) / 0.3;
+      if (k > 0) {
+        const kk = min(1, k);
+        const sfs = fs * 0.34;
+        g.font = "900 " + sfs + "px " + FONT;
+        const tw = g.measureText(I.sub).width;
+        const pw = (tw + sfs * 1.6) * (0.25 + 0.75 * backOut(kk, 1.8)), ph = sfs * 1.75;
+        const py = cy + fs * 0.88;
+        g.globalAlpha = min(1, kk * 2) * (1 - outE);
+        pill(g, cx - pw / 2, py - ph / 2, pw, ph);
+        g.fillStyle = I.subCol || "#9a9a9a"; g.fill();
+        g.lineWidth = fs * 0.06; g.strokeStyle = "rgba(0,0,0,0.55)"; g.stroke();
+        const ta = max(0, min(1, (kk - 0.35) / 0.4));
+        if (ta > 0) {
+          g.globalAlpha = ta * (1 - outE);
+          g.textAlign = "center";
+          g.fillStyle = "#111";
+          g.fillText(I.sub, cx, py + sfs * 0.05);
+        }
+      }
     }
     g.restore();
   }
@@ -205,6 +268,7 @@ export class Renderer {
     g.fillStyle = this.cup.page || "#0e0e0e";
     g.fillRect(0, 0, W, H);
     if (ui.drawSides) ui.drawSides(g, dpr);
+    this.drawIntroGlow(g, dpr);
     const s = this.scale * dpr;
     g.setTransform(s, 0, 0, s, (this.ox + this.jolt.x * this.scale) * dpr, (this.oy + this.jolt.y * this.scale) * dpr);
     const tf = this.cupTf(dt);
@@ -215,6 +279,8 @@ export class Renderer {
       g.scale(tf.sx, tf.sy);
       g.translate(-CW / 2, -CH);
     }
+    const ia = this.introAlpha();
+    if (ia < 1) g.globalAlpha = ia;
     this.drawCup(world, ui);
     this.tt = (this.tt || 0) + dt;
     if (world && world.obst) drawTwistBg(g, world, this.cup, this.tt);
@@ -228,6 +294,7 @@ export class Renderer {
       this.drawDots(world, ui);
       if (ui.sel && ui.dragging) this.drawAim(ui.sel, ui.aim);
     }
+    g.globalAlpha = 1;
     this.stepFx(dt);
     this.drawWaves();
     this.drawFx();
@@ -341,7 +408,14 @@ export class Renderer {
       if (abs(la) < 0.004) la = 0;
       v.la = la;
       const isSel = b === ui.sel || (b.sel && b.onBar) || (b === ui.hov && b.onBar);
-      this.drawBlob(g, b, v, isSel, warpOn);
+      const pop = this.intro ? this.introBlobScale(world, b) : 1;
+      if (pop < 1) {
+        if (pop <= 0.01) continue;
+        g.save();
+        g.translate(b.cx, b.cy); g.scale(pop, pop); g.translate(-b.cx, -b.cy);
+        this.drawBlob(g, b, v, isSel, warpOn);
+        g.restore();
+      } else this.drawBlob(g, b, v, isSel, warpOn);
     }
     for (const id of this.views.keys()) if (!seen.has(id)) this.views.delete(id);
   }

@@ -2,6 +2,9 @@ Sound credits for Wobblo (web). Trimmed, faded, level-matched and re-encoded for
 
 NEEDS CREDIT (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/):
   merge.mp3  - "soft-blip-E Major.wav" by newagesoup      https://freesound.org/s/339343/   (trimmed)
+  m1..m17.mp3 - made from merge.mp3 (time-stretched + pitch-shifted per blob size, low-passed, faded)
+  star.mp3   - "Success Jingle" by JustInvoke             https://freesound.org/s/446111/   (faded out; played higher per star)
+  over2.mp3  - "Slow Spell (Less Powerful)" by SilverIllusionist https://freesound.org/s/732245/ (cut at 0:00.908, faded)
 
 CC0 1.0 / public domain (no credit required, given anyway):
 From Freesound (freesound.org):
@@ -13,7 +16,9 @@ From Freesound (freesound.org):
   hover.mp3  - "Bubble_4" by BenParamoreAudio             https://freesound.org/s/868712/
   back.mp3   - "Simple or Cute UI Cancel sound" by Feraly_ https://freesound.org/s/836449/
   hold.mp3   - "Bubble_Pop" by arttim                     https://freesound.org/s/733264/
+  win.mp3    - "Success.wav" by Kagateni                  https://freesound.org/s/404358/
+               mixed with "Ethereal Woosh.wav" by newagesoup https://freesound.org/s/462089/ (quieter), cut to 3.3s, faded out
   coin.mp3   - "Purchase Ka-Ching" by Qvantor             https://freesound.org/s/878619/   (trimmed, faded)
 
 From Kenney (www.kenney.nl):
-  warn, buy, nope, star, win
+  warn, buy, nope

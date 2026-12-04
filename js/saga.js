@@ -428,6 +428,8 @@ export function cardOpen() { return !!(cardEl && cardEl.classList.contains("show
 
 // o: { color, ribbon, ribbonColor, fail, stars (already had), starsAnim (pop in this many), onStar(i, el), rows:[{icon,text,side,mark}],
 //      line, coins, coinsLabel, extra:[els], buttons:[el | [el, el]], onClose }
+// stars pop in after the "level done" sound's big hit (~0.6s in), so they don't land on top of it
+const STAR0 = 1000, STARGAP = 420;
 export function openCard(o) {
   if (!cardEl) { cardEl = el("div"); cardEl.id = "card"; document.body.appendChild(cardEl); }
   clearTimeout(cardT);
@@ -469,7 +471,7 @@ export function openCard(o) {
       if (!s.isConnected) return;
       s.classList.add("on", "pop");
       o.onStar && o.onStar(i, s);
-    }, 650 + i * 380);
+    }, STAR0 + i * STARGAP);
   });
 
   // goal tiles: big + easy to read (goal | limit)
@@ -519,7 +521,7 @@ export function openCard(o) {
     box.appendChild(c);
     const b = c.querySelector("b");
     if (o.coinsAnim) {
-      const t0 = performance.now() + 650 + (o.starsAnim || 0) * 380;
+      const t0 = performance.now() + STAR0 + (o.starsAnim || 0) * STARGAP;
       const tick = (now) => {
         if (!b.isConnected) return;
         const k = Math.max(0, Math.min(1, (now - t0) / 700));

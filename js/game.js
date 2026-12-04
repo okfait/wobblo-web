@@ -7,7 +7,7 @@ import { S } from "./shop.js";
 import { Q } from "./quests.js";
 import { D } from "./daily.js";
 import { LV } from "./levels.js";
-import { sfx, unlockAudio, setVolume } from "./sound.js";
+import { sfx, unlockAudio, setVolume, mergeSfx, MERGE_TEMPO } from "./sound.js";
 import { Juice } from "./juice.js";
 import { buildMap, openCard, closeCard, blobCanvas } from "./saga.js";
 import { ghostOut, stagger } from "./fx.js";
@@ -323,7 +323,7 @@ function startGame(m, n) {
   updateDailyHud();
   lastBump = [0, 0]; foldT = [-9, -9];
   leanOff();
-  // new cup: it drops in, lands with a squash, the level name pops up (input waits until it lands)
+  // new cup: it rises in, blobs pop in, the level name types in (input waits ~0.8s)
   let title = null, sub = null, subCol = null;
   if (m === "level") {
     const ch = LV.CHAPTERS && LV.CHAPTERS[lvl.d.chapter];
@@ -331,8 +331,8 @@ function startGame(m, n) {
     sub = lvl.d.boss ? "boss level!" : ch ? ch.name : null;
     subCol = lvl.d.boss ? "#ff4d5e" : ch ? ch.color : null;
   } else if (m === "daily") { title = "daily cup"; sub = dailyInfo && dailyInfo.name ? dailyInfo.name : null; subCol = "#ff8ad8"; }
+  // (this used to play the side-sensor sound as a "whoosh": that was the sensor noise during the intro)
   R.startIntro(title && tr(title), sub && tr(sub), subCol);
-  sfx("fold", 1.5, 0.4);
   if (!save.tut) { hintStep = 1; hint(null); } // the hint shows once the cup has landed
 }
 
@@ -354,7 +354,7 @@ function gameOver() {
   save.bestLevel = Math.max(save.bestLevel, world.best);
   store(true);
   refreshChips();
-  sfx("over"); H.lose();
+  sfx("over"); sfx("over2"); H.lose();
   showOver(true, { newBest, coins });
 }
 
@@ -448,9 +448,9 @@ function handleEvents() {
       if (lvl && lvl.d.lv != null && ev.level >= lvl.d.lv) run.madeAt++;
     }
     if (played < 2) {
-      // pitch only drops a little for big merges: going too low made it sound like a boom
-      const pitch = Math.max(0.8, 1.2 * Math.pow(0.97, ev.level)) * (0.98 + Math.random() * 0.04);
-      sfx(ev.level % 3 === 2 ? "merge2" : "merge", pitch, 0.8 + Math.min(0.2, ev.level * 0.02));
+      // every size has its own merge sound: small = quick, from 128 up slower + deeper each size
+      const pitch = MERGE_TEMPO[Math.min(17, ev.level)] || 1;
+      mergeSfx(ev.level, played ? 0.7 : 1);
       // vibration follows the merge sound: tiny + quick for small blobs, strong + slower for big ones
       if (ev.level >= hapL) { hapL = ev.level; hapP = pitch; }
       played++;
@@ -798,7 +798,8 @@ function leanStep() {
 function leanOff() { Object.assign(R.lean, { x: 0, y: 0, r: 0, vx: 0, vy: 0, vr: 0, tx: 0, ty: 0, tr: 0 }); }
 R.onLand = () => {
   sfx("start"); H.land();
-  if (hintStep === 1 && state === "play") hint("drag anywhere to aim, let go to throw");
+  // first-time hint waits until the level name has floated away, so they don't overlap
+  setTimeout(() => { if (hintStep === 1 && state === "play") hint("drag anywhere to aim, let go to throw"); }, 1300);
 };
 
 let hudKey = "";
@@ -880,7 +881,7 @@ function levelEnd(won, reason) {
     save.levels[d.n] = Math.max(had, stars);
     save.coins += coins;
     sfx("win"); H.win();
-  } else { sfx("over"); H.lose(); }
+  } else { sfx("over"); sfx("over2"); H.lose(); }
   store(true);
   refreshChips();
   $("daily").style.display = "none";
@@ -901,7 +902,7 @@ function showLevelOver(won, reason, stars, coins) {
       sub: d.boss ? "level " + d.n + "  ·  " + ch.name : null,
       starsAnim: stars,
       onStar: (i, el) => {
-        sfx("star", 1 + i * 0.12);
+        sfx("star", Math.pow(2, [0, 4, 7][i] / 12)); // each star a step higher (do-mi-sol)
         if (i === stars - 1) { const r = el.getBoundingClientRect(); confetti(r.left + r.width / 2, r.top + r.height / 2, stars === 3 ? 40 : 22); }
       },
       look: look(), ears: [2, 3],
@@ -1178,7 +1179,7 @@ function view(v, keepScroll) {
     add(mkPill("language  ·  " + (LANG === "ro" ? "română" : "english"), () => { setLang(LANG === "ro" ? "en" : "ro"); view("settings"); }, "var(--blue)"));
     add(textLine("performance mode = smoother on slow phones. auto = turns on by itself if the game lags"));
     add(textLine("your progress is saved in this browser on this device"));
-    add(textLine("merge sound: \"soft-blip-E Major\" by newagesoup (freesound, CC BY 4.0). other sounds CC0, list in sfx/CREDITS.txt"));
+    add(textLine("sounds from freesound, CC BY 4.0: \"soft-blip-E Major\" by newagesoup (merge), \"Success Jingle\" by JustInvoke (stars), \"Slow Spell (Less Powerful)\" by SilverIllusionist (game over). all edited (trimmed, faded, pitched). other sounds CC0, list in sfx/CREDITS.txt"));
     add(gap());
     add(mkPill("back", () => view("main")));
   } else if (v === "howto") {
