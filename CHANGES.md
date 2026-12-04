@@ -33,3 +33,11 @@
 - **Level cards**: tapping a level opens a card (goal checklist, stars you have, coins for first clear, big play button). Finishing a level shows a "level done!" card where the stars pop in one by one, the goals get ticked, coins count up, and "next" takes you back to the map where your blob hops to the next level and opens it. Failing shows a red card with your progress, the buy-more-throws option, retry and map.
 - **Darker background**: menus are now near-black so the buttons stand out; the classic cup page is darker too.
 
+
+## polish pass (map, cards, hud, animations, language)
+- level map: the road now swings top-to-bottom so it fills a phone screen; levels evenly spaced on it, goo ground, slow "far" blobs for depth, chapter signs placed where they don't cover anything
+- level cards: real blobs peek out next to the ribbon (were green boxes), big goal / throws tiles, twist shown as chips, cards animate out
+- in-game level hud: two big tiles (goal blob | throws left), throws number bumps + turns red at 3; cup leaves room for it
+- top-left button says "back" now, brighter + bigger, shown on every screen size
+- squishy button presses + blob droplets on click, menu screens slide in row by row, old screen fades out, map nodes pop in
+- language: settings > language (english / română). page also works with safari / chrome "translate page" (lang set, real text)

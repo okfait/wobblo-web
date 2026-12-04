@@ -32,7 +32,7 @@ const RO = {
   "welcome to wobblo! tap start game": "bun venit în wobblo! apasă ca să începi",
   "same numbers merge!  don't let the blobs push both side bumpers in": "numerele la fel se unesc! nu lăsa blob-urile să apese ambii senzori",
   "new best!": "record nou!", "again": "din nou", "map": "hartă", "retry": "mai încearcă", "next": "următorul", "play": "joacă",
-  "boss beaten!": "boss învins!", "out of throws!": "gata aruncările!", "time's up!": "a expirat timpul!", "cup full!": "cupa e plină!",
+  "boss beaten!": "boss învins!", "out of throws!": "fără aruncări!", "time's up!": "a expirat timpul!", "cup full!": "cupa e plină!",
   "perfect! all 3 stars": "perfect! toate 3 stelele", "finish faster for more stars": "termină mai repede pentru mai multe stele",
   "finish with more throws to spare for more stars": "termină cu mai multe aruncări rămase pentru mai multe stele",
   "first clear": "prima reușită", "so close?  (only 1 star if you buy)": "aproape? (doar 1 stea dacă cumperi)",
@@ -55,7 +55,7 @@ const RO = {
   "every other": "din două în două", "castle": "castel", "towers": "turnuri", "guards": "gărzi", "big blobs": "blob-uri mari", "tiny blobs": "blob-uri mici",
   "floaty": "plutitor", "heavy": "greu", "3 minute rush": "goana de 3 minute", "the row only gives 1s and 2s": "rândul dă doar 1 și 2",
   "low gravity, everything floats": "gravitație mică, totul plutește", "everything falls faster": "totul cade mai repede", "best score in 3 minutes": "cel mai mare scor în 3 minute",
-  "free": "gratis", "owned": "ai deja", "equipped": "echipat", "use": "folosește", "the end": "final",
+  "to spare": "rămase", "left": "rămase", "throw": "aruncare", "score": "scor", "free": "gratis", "owned": "ai deja", "equipped": "echipat", "use": "folosește", "the end": "final",
 };
 // phrases with numbers in them
 const PAT = [

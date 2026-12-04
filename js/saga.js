@@ -442,7 +442,8 @@ export function openCard(o) {
   const eL = el("div", "ear l"), eR = el("div", "ear r");
   eL.appendChild(blobCanvas(document.createElement("canvas"), o.look, ears[0], 64, 52, -14));
   eR.appendChild(blobCanvas(document.createElement("canvas"), o.look, ears[1], 64, 52, 14));
-  box.append(eL, eR, rib);
+  rib.append(eL, eR);
+  box.append(rib);
   if (o.onClose) {
     const x = el("button", "cx", CROSS);
     x.setAttribute("aria-label", "close");
