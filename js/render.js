@@ -65,37 +65,15 @@ function pill(g, x, y, w, h) {
   g.closePath();
 }
 
-// side pad: the visible part of the stadium (2 circles + straight bit) poking out of the wall,
-// with a rounded fillet where it meets the wall instead of a sharp corner
+// side pad: a plain circle whose centre sits on (or behind, when pushed in) the wall.
+// the cup clips it, so you see a clean round half-circle poking out
 function padPath(g, k, bx) {
-  const R = C.BR, h = C.BUMP_H, cy = C.PORT_Y;
-  const wall = k === 0 ? WL : WR;
-  const sgn = k === 0 ? 1 : -1;            // +1: bump grows to the right
-  const depth = sgn * (bx - wall) + R;     // how far it sticks out
-  const F = 14;                            // fillet size
   g.beginPath();
-  if (depth <= 2) { g.rect(wall - sgn * 20, cy - 1, sgn * 21, 2); return; }
-  // angle on the circle where it crosses the wall
-  const c = max(-1, min(1, (wall - bx) / (R * sgn))); // cos of angle from bump direction
-  const a0 = Math.acos(c);                 // 0 = tip, PI/2 = straight up/down
-  const aF = max(0, a0 - min(0.6, F / R)); // where the fillet joins the circle
-  const P = (yc, a, up) => [bx + sgn * R * cos(a), yc + (up ? -1 : 1) * R * sin(a)];
-  const yT = cy - h, yB = cy + h;
-  const wy = (yc, up) => yc + (up ? -1 : 1) * R * sin(a0);
-  const behind = wall - sgn * 30;
-  g.moveTo(behind, wy(yT, true) - F - 4);
-  g.lineTo(wall, wy(yT, true) - F);
-  let [px, py] = P(yT, aF, true);
-  g.quadraticCurveTo(wall, wy(yT, true), px, py);
-  // top circle down to the tip, straight bit, bottom circle back out
-  if (sgn > 0) { g.arc(bx, yT, R, -aF, 0, false); g.lineTo(bx + R, yB); g.arc(bx, yB, R, 0, aF, false); }
-  else { g.arc(bx, yT, R, PI + aF, PI, true); g.lineTo(bx - R, yB); g.arc(bx, yB, R, PI, PI - aF, true); }
-  g.quadraticCurveTo(wall, wy(yB, false), wall, wy(yB, false) + F);
-  g.lineTo(behind, wy(yB, false) + F + 4);
-  g.closePath();
+  g.arc(bx, C.PORT_Y, C.BR, 0, 2 * PI);
 }
 
 const labelCache = new Map();
+const INTRO_DROP = 0.42, INTRO_PLAY = 0.75, INTRO_END = 1.7;
 
 export class Renderer {
   constructor(canvas) {
@@ -116,6 +94,87 @@ export class Renderer {
     this.ox = 0; this.oy = 0;
     this.jolt = { x: 0, y: 0 };
     this.cupImg = null;
+    this.intro = null;                       // new-level drop-in animation
+    this.lean = { x: 0, y: 0, r: 0, vx: 0, vy: 0, vr: 0, tx: 0, ty: 0, tr: 0 }; // cup pulled toward the aim
+    this.onLand = null;
+  }
+
+  // the cup falls in from the top, lands with a squash + wobble, the level name pops over it
+  startIntro(title, sub, subCol) {
+    this.intro = { t: 0, title, sub, subCol, landed: false };
+  }
+  get introOn() { return !!this.intro && this.intro.t < INTRO_PLAY; }
+
+  // cup offset / tilt / squash for this frame (arena units), or null
+  cupTf(dt) {
+    let x = 0, y = 0, r = 0, sx = 1, sy = 1, any = false;
+    const I = this.intro;
+    if (I) {
+      I.t += dt;
+      const t = I.t;
+      if (t < INTRO_DROP) {
+        const p = t / INTRO_DROP;
+        const top = -(this.oy / this.scale + CH + 60);
+        y = top * (1 - p * p);                 // falls faster and faster
+        r = -0.1 * (1 - p);
+        sx = 1 - 0.06 * p; sy = 1 + 0.08 * p;  // stretched while falling
+      } else {
+        if (!I.landed) { I.landed = true; if (this.onLand) this.onLand(); this.landDust(); }
+        const k = t - INTRO_DROP;
+        const sq = 0.16 * Math.exp(-k * 6.5) * cos(k * 21);
+        sx = 1 + sq; sy = 1 - sq;
+        r = 0.045 * Math.exp(-k * 5) * sin(k * 15);
+        y = -10 * Math.exp(-k * 7) * abs(sin(k * 13));
+      }
+      if (t > INTRO_END) this.intro = null;
+      any = true;
+    }
+    // lean: soft spring toward the target the game sets while aiming (springs back + wobbles on release)
+    const L = this.lean, f = min(dt, 0.05);
+    L.vx += ((L.tx - L.x) * 160 - L.vx * 13) * f; L.x += L.vx * f;
+    L.vy += ((L.ty - L.y) * 160 - L.vy * 13) * f; L.y += L.vy * f;
+    L.vr += ((L.tr - L.r) * 160 - L.vr * 13) * f; L.r += L.vr * f;
+    if (abs(L.x) + abs(L.y) + abs(L.r) * 100 > 0.02) { x += L.x; y += L.y; r += L.r; any = true; }
+    return any ? { x, y, r, sx, sy } : null;
+  }
+
+  landDust() {
+    if (this.fxOff) return;
+    for (let i = 0; i < 22; i++) {
+      const side = i % 2 ? 1 : -1;
+      const sp = 120 + random() * 260;
+      this.addP({
+        x: CW / 2 + side * (CW * 0.2 + random() * CW * 0.28), y: CH - 4,
+        vx: side * sp, vy: -50 - random() * 170, g: 520, decay: 1.6 + random() * 0.8,
+        s: 6 + random() * 10, col: random() < 0.5 ? "#3a3a46" : "#2c2c35",
+      });
+    }
+  }
+
+  drawIntroText(g, dpr) {
+    const I = this.intro;
+    if (!I || !I.title || I.t < INTRO_DROP - 0.05) return;
+    const k = I.t - (INTRO_DROP - 0.05);
+    const outT = INTRO_END - INTRO_DROP - 0.25;
+    const a = k < outT ? 1 : max(0, 1 - (k - outT) / 0.25);
+    const pop = k < 0.35 ? 0.4 + 0.6 * (1 - Math.pow(1 - k / 0.35, 3)) + 0.18 * sin(k / 0.35 * PI) : 1 + 0.03 * sin(k * 4);
+    const cx = (this.ox + CW * this.scale / 2) * dpr, cy = (this.oy + CH * this.scale * 0.5) * dpr;
+    const fs = min(CW * this.scale * 0.17, 80) * dpr;
+    g.save();
+    g.globalAlpha = a;
+    g.translate(cx, cy);
+    g.scale(pop, pop);
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = "900 " + fs + "px " + FONT;
+    g.lineJoin = "round";
+    g.lineWidth = fs * 0.16; g.strokeStyle = "#000"; g.strokeText(I.title, 0, 0);
+    g.fillStyle = "#ffffff"; g.fillText(I.title, 0, 0);
+    if (I.sub) {
+      g.font = "900 " + fs * 0.38 + "px " + FONT;
+      g.lineWidth = fs * 0.1; g.strokeText(I.sub, 0, fs * 0.72);
+      g.fillStyle = I.subCol || "#9a9a9a"; g.fillText(I.sub, 0, fs * 0.72);
+    }
+    g.restore();
   }
 
   setLook(look) {
@@ -147,6 +206,14 @@ export class Renderer {
     if (ui.drawSides) ui.drawSides(g, dpr);
     const s = this.scale * dpr;
     g.setTransform(s, 0, 0, s, (this.ox + this.jolt.x * this.scale) * dpr, (this.oy + this.jolt.y * this.scale) * dpr);
+    const tf = this.cupTf(dt);
+    if (tf) {
+      // pivot at the cup's bottom middle, so it squashes onto the ground and tilts like it's standing
+      g.translate(CW / 2 + tf.x, CH + tf.y);
+      g.rotate(tf.r);
+      g.scale(tf.sx, tf.sy);
+      g.translate(-CW / 2, -CH);
+    }
     this.drawCup(world, ui);
     if (world) {
       g.save();
@@ -163,6 +230,8 @@ export class Renderer {
     this.drawFx();
     if (ui.drawPlate) ui.drawPlate(g);
     if (ui.drawTop) { g.setTransform(dpr, 0, 0, dpr, 0, 0); ui.drawTop(g); }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawIntroText(g, dpr);
   }
 
   drawCup(world, ui) {
@@ -219,9 +288,13 @@ export class Renderer {
       const hot = min(1, o.d / C.B_MAX);
       const bx = world.bumperX(k);
       padPath(g, k, bx);
-      g.lineWidth = 7; g.strokeStyle = "#3a3a46"; g.stroke();
       const col = lerpHex(BUMP_COL, "#e2544a", hot);
       g.fillStyle = col; g.fill();
+      g.lineWidth = 5; g.strokeStyle = "#3a3a46"; g.stroke();
+      // soft shine on the round side
+      g.beginPath();
+      g.arc(bx, C.PORT_Y, C.BR * 0.62, k === 0 ? -0.9 : PI + 0.25, k === 0 ? -0.25 : PI + 0.9);
+      g.lineWidth = 5; g.lineCap = "round"; g.strokeStyle = "rgba(255,255,255,0.16)"; g.stroke();
     }
     g.restore();
     // spawn lights

@@ -16,7 +16,7 @@ const RO = {
   "same cup for everyone today": "aceeași cupă pentru toți azi", "ONE try": "O SINGURĂ încercare", "no continues": "fără continuări",
   "blob colours": "culori blob", "skins": "skin-uri", "cup themes": "teme cupă", "merge effects": "efecte de unire",
   "coins come from points (1 coin per 100), quests + your daily streak. no real money anywhere": "monedele vin din puncte (1 monedă la 100), misiuni și seria zilnică. fără bani reali nicăieri",
-  "sound": "sunet", "performance mode": "mod performanță", "cup shake": "tremur cupă", "show fps": "arată fps", "on": "pornit", "off": "oprit",
+  "sound": "sunet", "performance mode": "mod performanță", "cup shake": "tremur cupă", "show fps": "arată fps", "vibration": "vibrații", "boss level!": "nivel boss!", "daily cup": "cupa zilei", "on": "pornit", "off": "oprit",
   "language": "limbă", "english": "english", "română": "română",
   "performance mode = smoother on slow phones. auto = turns on by itself if the game lags": "mod performanță = mai fluid pe telefoane lente. auto = pornește singur dacă jocul are lag",
   "your progress is saved in this browser on this device": "progresul tău e salvat în browserul ăsta, pe dispozitivul ăsta",

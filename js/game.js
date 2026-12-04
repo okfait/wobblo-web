@@ -11,7 +11,8 @@ import { sfx, unlockAudio, setVolume } from "./sound.js";
 import { Juice } from "./juice.js";
 import { buildMap, openCard, closeCard, blobCanvas } from "./saga.js";
 import { ghostOut, stagger } from "./fx.js";
-import { LANG, setLang } from "./i18n.js";
+import { LANG, setLang, tr } from "./i18n.js";
+import { H, setHaptics } from "./haptics.js";
 
 const $ = (id) => document.getElementById(id);
 const cv = $("cv");
@@ -26,7 +27,7 @@ function freshSave() {
     v: 1, coins: 0, owned: {}, equip: { ...S.DEFAULT }, bestLevel: 0,
     best: { blobs: 0, empty: 0, daily: 0 }, totals: { games: 0, merges: 0, top: 0, time: 0 },
     fastest: [], q: {}, streak: { day: 0, last: -1 }, daily: { day: -1, score: 0, played: false },
-    set: { vol: 100, perf: "auto", fx: true, shake: true, fps: false }, tut: false, levels: {},
+    set: { vol: 100, perf: "auto", fx: true, shake: true, fps: false, vib: true }, tut: false, levels: {},
   };
 }
 let save = freshSave();
@@ -101,7 +102,13 @@ function applySettings() {
   R.fxOff = s.fx === false;
   R.views.clear();
   $("fps").style.display = s.fps ? "block" : "none";
+  if (s.vib === undefined) s.vib = true;
+  setHaptics(s.vib);
 }
+// every button tap = a tiny vibration (bigger ones like "not enough coins" replace it)
+document.addEventListener("click", (e) => {
+  if (e.target.closest && e.target.closest("button, .pill, .item, .qrow .bar.ready, .sn, .node")) H.tap();
+}, true);
 
 // ------------------------------------------------------------------ layout
 let dpr = 1, vw = 0, vh = 0, wide = false;
@@ -315,8 +322,18 @@ function startGame(m, n) {
   layout();
   updateDailyHud();
   lastBump = [0, 0]; foldT = [-9, -9];
-  sfx("start");
-  if (!save.tut) { hintStep = 1; hint("drag anywhere to aim, let go to throw"); }
+  leanOff();
+  // new cup: it drops in, lands with a squash, the level name pops up (input waits until it lands)
+  let title = null, sub = null, subCol = null;
+  if (m === "level") {
+    const ch = LV.CHAPTERS && LV.CHAPTERS[lvl.d.chapter];
+    title = "level " + n;
+    sub = lvl.d.boss ? "boss level!" : ch ? ch.name : null;
+    subCol = lvl.d.boss ? "#ff4d5e" : ch ? ch.color : null;
+  } else if (m === "daily") { title = "daily cup"; sub = dailyInfo && dailyInfo.name ? dailyInfo.name : null; subCol = "#ff8ad8"; }
+  R.startIntro(title && tr(title), sub && tr(sub), subCol);
+  sfx("fold", 1.5, 0.4);
+  if (!save.tut) { hintStep = 1; hint(null); } // the hint shows once the cup has landed
 }
 
 function gameOver() {
@@ -337,7 +354,7 @@ function gameOver() {
   save.bestLevel = Math.max(save.bestLevel, world.best);
   store(true);
   refreshChips();
-  sfx("over");
+  sfx("over"); H.lose();
   showOver(true, { newBest, coins });
 }
 
@@ -386,11 +403,11 @@ function refreshCont() {
     const price = c.coins[world.continues];
     const can = save.coins >= price;
     const p = mkPill(c.name, () => {
-      if (save.coins < price) { sfx("nope"); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
+      if (save.coins < price) { sfx("nope"); H.nope(); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
       save.coins -= price;
       store(true);
       refreshChips();
-      sfx("buy");
+      sfx("buy"); H.buy();
       world.continueRun(c.kind);
       for (const pp of world.pops) R.burst(pp.x, pp.y, pp.level, null);
       world.pops.length = 0;
@@ -411,8 +428,10 @@ function refreshCont() {
 
 // ------------------------------------------------------------------ merges -> score, quests, streak
 let joltA = 0, joltT = 1;
+let hapL = 0, hapP = 1;
 function handleEvents() {
   let played = 0;
+  hapL = 0;
   for (const ev of world.events) {
     const pts = ev.max ? C.NUMS[C.MAXL] * 2 : C.NUMS[ev.level];
     score += pts;
@@ -430,7 +449,10 @@ function handleEvents() {
     }
     if (played < 2) {
       // pitch only drops a little for big merges: going too low made it sound like a boom
-      sfx(ev.level % 3 === 2 ? "merge2" : "merge", Math.max(0.8, 1.2 * Math.pow(0.97, ev.level)) * (0.98 + Math.random() * 0.04), 0.8 + Math.min(0.2, ev.level * 0.02));
+      const pitch = Math.max(0.8, 1.2 * Math.pow(0.97, ev.level)) * (0.98 + Math.random() * 0.04);
+      sfx(ev.level % 3 === 2 ? "merge2" : "merge", pitch, 0.8 + Math.min(0.2, ev.level * 0.02));
+      // vibration follows the merge sound: tiny + quick for small blobs, strong + slower for big ones
+      if (ev.level >= hapL) { hapL = ev.level; hapP = pitch; }
       played++;
     }
     if (ev.level >= 3) {
@@ -442,6 +464,7 @@ function handleEvents() {
     mergeJuice(ev, pts);
     if (hintStep === 2 && !ev.max) { hintStep = 3; hint(null); save.tut = true; store(); }
   }
+  if (hapL > 0) H.merge(hapL, hapP);
   world.events.length = 0;
   world.hits.length = 0;
   questScore();
@@ -453,7 +476,6 @@ function mergeJuice(ev, pts) {
   const col = R.palette[L] || C.COLORS[L];
   const sx = R.ox + ev.x * R.scale, sy = R.oy + ev.y * R.scale;
   J.merge(sx, sy, pts, col, L, scoreSpot.x, scoreSpot.y, save.set.fx === false);
-  if (L >= 5 && navigator.vibrate) try { navigator.vibrate(Math.min(30, 6 + L * 2)); } catch (e) { /* */ }
 }
 // first time this run a big blob shows up: a quick pop over the cup
 function bigBanner(ev) {
@@ -608,7 +630,7 @@ function pickAt(x, y, touch) {
 cv.addEventListener("pointerdown", (e) => {
   unlockAudio();
   if (onSideText(e.clientX, e.clientY) && state === "play") { sfx("click"); openMenu("main"); return; }
-  if (state !== "play" || ui.dragging) return;
+  if (state !== "play" || ui.dragging || R.introOn) return;
   if (e.button === 2) return;
   if (lvl && lvl.d.limitKind === "throws" && throwsLeft() <= 0) return;
   const touch = e.pointerType !== "mouse";
@@ -628,6 +650,7 @@ cv.addEventListener("pointerdown", (e) => {
   aimAt(e.clientX, e.clientY, true);
   J.ripple(e.clientX, e.clientY);
   sfx("hold");
+  H.grab();
 });
 cv.addEventListener("pointermove", (e) => {
   if (e.pointerType === "mouse") sideHover = onSideText(e.clientX, e.clientY);
@@ -654,7 +677,7 @@ function release(e, cancel) {
     const speed = C.THROW_PER_PX * Math.min(len, C.THROW_MAX_DRAG);
     world.throw(b, Math.cos(ui.aim.ang), Math.sin(ui.aim.ang), speed);
     run.throws++;
-    if (navigator.vibrate) try { navigator.vibrate(8); } catch (err) { /* */ }
+    H.throw(ui.aim.p);
     if (lvl) { hudKey = ""; if (lvl.d.limitKind === "throws" && throwsLeft() <= 0) lvl.endT = run.t; }
     if (hintStep === 1) { hintStep = 2; hint("same numbers merge!  don't let the blobs push both side bumpers in"); }
   }
@@ -696,7 +719,8 @@ let lowRun = 0;
 function frame(now) {
   let dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (state === "play" && world) {
+  if (state === "play" && world && R.introOn) { acc = 0; }
+  else if (state === "play" && world) {
     acc = Math.min(acc + dt, 2 * STEP);
     let steps = 0;
     while (acc >= STEP && steps < 2) {
@@ -712,7 +736,7 @@ function frame(now) {
     for (let k = 0; k < 2; k++) {
       const st = Math.floor(world.bumpers[k].d / C.B_MAX * 4);
       // side sensor fold sound: when a sensor starts folding, and again if it gets pushed further
-      if (st > lastBump[k] && st > 0 && run.t - foldT[k] > 0.9) { sfx("fold", 0.95 + st * 0.05, 0.7 + st * 0.1); foldT[k] = run.t; }
+      if (st > lastBump[k] && st > 0 && run.t - foldT[k] > 0.9) { sfx("fold", 0.95 + st * 0.05, 0.7 + st * 0.1); H.fold(st); foldT[k] = run.t; }
       lastBump[k] = st;
     }
     if (mode === "daily" || mode === "level") updateDailyHud();
@@ -738,6 +762,7 @@ function frame(now) {
     const p = joltA * Math.sin(Math.PI * Math.min(1, joltT / 0.25));
     R.jolt.x = -p * 0.33; R.jolt.y = p;
   } else { R.jolt.x = 0; R.jolt.y = 0; joltT = Math.max(joltT, 0.25); }
+  leanStep();
   if (!menuEl.classList.contains("show")) R.render(world, ui, dpr, dt);
   // fps (+ auto performance mode)
   perf.frames++; perf.t += dt;
@@ -752,6 +777,22 @@ function frame(now) {
   }
   requestAnimationFrame(frame);
 }
+
+// the cup gets pulled a little toward where you aim: barely for a 2, clearly for a 64+
+function leanStep() {
+  const L = R.lean;
+  if (ui.dragging && ui.sel && state === "play" && save.set.shake !== false) {
+    const p = ui.aim.p || 0;
+    const A = Math.min(13, 0.7 * Math.pow(1.52, (ui.sel.level || 1) - 1)) * p;
+    const dx = Math.cos(ui.aim.ang), dy = Math.sin(ui.aim.ang);
+    L.tx = dx * A; L.ty = dy * A * 0.35; L.tr = dx * A * 0.0042;
+  } else { L.tx = 0; L.ty = 0; L.tr = 0; }
+}
+function leanOff() { Object.assign(R.lean, { x: 0, y: 0, r: 0, vx: 0, vy: 0, vr: 0, tx: 0, ty: 0, tr: 0 }); }
+R.onLand = () => {
+  sfx("start"); H.land();
+  if (hintStep === 1 && state === "play") hint("drag anywhere to aim, let go to throw");
+};
 
 let hudKey = "";
 function updateDailyHud() {
@@ -831,8 +872,8 @@ function levelEnd(won, reason) {
     coins += newStars * 15;
     save.levels[d.n] = Math.max(had, stars);
     save.coins += coins;
-    sfx("win");
-  } else sfx("over");
+    sfx("win"); H.win();
+  } else { sfx("over"); H.lose(); }
   store(true);
   refreshChips();
   $("daily").style.display = "none";
@@ -887,9 +928,9 @@ function levelExtras(reason) {
   const can = save.coins >= price;
   const label = d.limitKind === "time" ? "+" + LV.EXTRA.time + " seconds" : "+" + LV.EXTRA.throws + " throws";
   const p = mkPill(label, () => {
-    if (save.coins < price) { sfx("nope"); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
+    if (save.coins < price) { sfx("nope"); H.nope(); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
     save.coins -= price;
-    store(true); refreshChips(); sfx("buy");
+    store(true); refreshChips(); sfx("buy"); H.buy();
     lvl.buys++;
     lvl.extra += d.limitKind === "time" ? LV.EXTRA.time : LV.EXTRA.throws;
     lvl.endT = null;
@@ -947,13 +988,13 @@ function showMap() {
     just,
     onPick: (n, open) => {
       unlockAudio();
-      if (!open) { sfx("nope"); note("beat level " + (levelsDone() + 1) + " first", "var(--gold)"); return false; }
+      if (!open) { sfx("nope"); H.nope(); note("beat level " + (levelsDone() + 1) + " first", "var(--gold)"); return false; }
       sfx("click");
       levelCard(n);
       return true;
     },
     onBack: () => { unlockAudio(); sfx("back"); view("main"); },
-    onTap: () => { unlockAudio(); sfx("click"); },
+    onTap: () => { unlockAudio(); sfx("click"); H.tap(); },
     onHop: () => { if (then && curView === "levels" && $("menu").classList.contains("show")) setTimeout(then, 350); },
   });
 }
@@ -1101,7 +1142,7 @@ function view(v, keepScroll) {
     add(mkPill("back", () => view("main")));
   } else if (v === "settings") {
     const s = save.set;
-    const OPTS = { vol: [100, 75, 50, 25, 0], perf: ["auto", "on", "off"], fx: [true, false], shake: [true, false], fps: [false, true] };
+    const OPTS = { vol: [100, 75, 50, 25, 0], perf: ["auto", "on", "off"], fx: [true, false], shake: [true, false], fps: [false, true], vib: [true, false] };
     const change = (k) => {
       const o = OPTS[k];
       const i = o.indexOf(s[k]);
@@ -1123,6 +1164,7 @@ function view(v, keepScroll) {
     add(row("performance mode", s.perf === "auto" ? (autoLite ? "auto · on" : "auto") : s.perf, "perf", on ? "var(--green)" : s.perf === "auto" ? "var(--gold)" : "var(--grey)"));
     add(row("merge effects", onOff(s.fx !== false), "fx", s.fx !== false ? "var(--green)" : "var(--grey)"));
     add(row("cup shake", onOff(s.shake !== false), "shake", s.shake !== false ? "var(--green)" : "var(--grey)"));
+    add(row("vibration", onOff(s.vib !== false), "vib", s.vib !== false ? "var(--green)" : "var(--grey)"));
     add(row("show fps", onOff(s.fps), "fps", s.fps ? "var(--green)" : "var(--grey)"));
     add(mkPill("language  ·  " + (LANG === "ro" ? "română" : "english"), () => { setLang(LANG === "ro" ? "en" : "ro"); view("settings"); }, "var(--blue)"));
     add(textLine("performance mode = smoother on slow phones. auto = turns on by itself if the game lags"));
@@ -1200,15 +1242,15 @@ function shopRow(it) {
       view(curView, true);
       return;
     }
-    if (it.unlock != null) { sfx("nope"); note("make a " + C.NUMS[it.unlock] + " to unlock this", "var(--gold)"); return; }
+    if (it.unlock != null) { sfx("nope"); H.nope(); note("make a " + C.NUMS[it.unlock] + " to unlock this", "var(--gold)"); return; }
     const p = priceOf(it);
-    if (save.coins < p) { sfx("nope"); note("not enough coins  ·  " + p.toLocaleString("en-US") + " needed", "#ff4d5e"); coinChipShake(); return; }
+    if (save.coins < p) { sfx("nope"); H.nope(); note("not enough coins  ·  " + p.toLocaleString("en-US") + " needed", "#ff4d5e"); coinChipShake(); return; }
     if (armed !== it.id) { armed = it.id; sfx("click"); view(curView, true); setTimeout(() => { if (armed === it.id) { armed = null; if (curView.startsWith("shop_")) view(curView, true); } }, 3000); return; }
     armed = null;
     save.coins -= p;
     save.owned[it.id] = true;
     save.equip[it.kind] = it.id;
-    store(true); applyLook(); sfx("buy");
+    store(true); applyLook(); sfx("buy"); H.buy();
     const r = row.getBoundingClientRect();
     confetti(r.left + r.width / 2, r.top + r.height / 2, 18);
     note("got " + it.name + "!", "var(--gold)");
@@ -1296,7 +1338,7 @@ function questSection(sc, p) {
         if (s.got[i]) return;
         s.got[i] = true;
         save.coins += q.reward;
-        store(true); sfx("coin");
+        store(true); sfx("coin"); H.buy();
         const rc = bar.getBoundingClientRect();
         confetti(rc.left + rc.width / 2, rc.top, 14, 300);
         view("quests", true);
@@ -1321,7 +1363,7 @@ function questSection(sc, p) {
       if (s.bonus) return;
       s.bonus = true;
       save.coins += Q.BONUS[p];
-      store(true); sfx("coin"); sfx("coin", 1.26, 0.8, 0.13);
+      store(true); sfx("coin"); sfx("coin", 1.26, 0.8, 0.13); H.buy();
       const rc = bar.getBoundingClientRect();
       confetti(rc.left + rc.width / 2, rc.top, 24, 360);
       view("quests", true);

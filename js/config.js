@@ -28,8 +28,9 @@ C.CORNER_R = 90;
 C.BAR_Y = 90;
 C.HH = 21;
 C.PORT_Y = 190;
-C.BR = 43; C.B_OUT = 26; C.B_MAX = 26;
-C.BUMP_H = 16;
+// side sensors: plain round half-circles, centre right on the wall (web: was a flatter stretched bump)
+C.BR = 38; C.B_OUT = 38; C.B_MAX = 26;
+C.BUMP_H = 0;
 
 C.MAXL = 17;
 C.BEAD = 5;
