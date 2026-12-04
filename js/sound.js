@@ -63,9 +63,11 @@ export function mergeSfx(L, v = 1) {
 }
 
 // download the files right away (no audio needed for that), decode once audio is unlocked
+// SFXV: bump it when sound files change, so phones don't keep playing the old cached ones
+const SFXV = "4";
 const files = [...new Set(Object.values(LIST).map((d) => d[0]))];
 for (const f of files) {
-  raw[f] = fetch("sfx/" + f + ".mp3").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+  raw[f] = fetch("sfx/" + f + ".mp3?v=" + SFXV).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
 }
 async function decode(file) {
   try {
