@@ -5,9 +5,9 @@ import { C } from "./config.js";
 import { LV } from "./levels.js";
 import { drawPreview, FONT } from "./render.js";
 
-const STEP = 96;       // space between two levels
-const GAP = 260;       // extra room between chapters (for the chapter sign)
-const PADR = 230;
+const STEP = 112;      // space between two levels, measured along the road
+const GAP = 170;       // extra road between chapters (room for the chapter sign)
+const PADR = 200;
 const STAR = `<svg viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.6l-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>`;
 const LOCK = `<svg viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2h.5A1.5 1.5 0 0 1 19 11.5v8a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5v-8A1.5 1.5 0 0 1 6.5 10zm2.5 0h5V8a2.5 2.5 0 0 0-5 0z"/></svg>`;
 const CROWN = `<svg viewBox="0 0 24 24"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>`;
@@ -15,55 +15,67 @@ const CHECK = `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="n
 const CROSS = `<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/></svg>`;
 const ARROW = `<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
+// a real Wobblo blob drawn on a small canvas (cssW x cssH)
+export function blobCanvas(cvs, look, level, cssW, cssH, rot = -8) {
+  const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+  cvs.width = Math.round(cssW * dpr); cvs.height = Math.round(cssH * dpr);
+  cvs.style.width = cssW + "px"; cvs.style.height = cssH + "px";
+  try { drawPreview(cvs, look || {}, level, 1.2, rot); } catch (e) { /* decoration only */ }
+  return cvs;
+}
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // ------------------------------------------------------------------ geometry
+// the road is one smooth wave that swings from near the top to near the bottom (fills a tall phone screen);
+// levels sit on it at equal distances along the road
 function geometry(H) {
-  const mid = H * 0.52;
-  const amp = Math.max(36, Math.min(H * 0.3, 250, (H - 250) / 2));
-  const pts = [];
-  let x = GAP;
+  const lo = Math.min(H * 0.22, 150), hi = H - Math.min(H * 0.16, 118);
+  const mid = (lo + hi) / 2, amp = Math.max(30, (hi - lo) / 2);
+  const lam = Math.max(380, Math.min(560, amp * 1.9)); // wavelength
+  const k = 2 * Math.PI / lam;
+  const fy = (x) => mid + amp * (0.86 * Math.sin(k * x + 1.9) + 0.14 * Math.sin(k * 2.3 * x + 0.7));
+  const samp = [];
+  let x = -60, sLen = 0, px = x, py = fy(x);
+  const want = [];
+  let at = 230; // road before level 1 (room for the first chapter sign)
   for (let n = 1; n <= LV.COUNT; n++) {
-    const p = (n - 1) % LV.PER;
-    if (p === 0 && n > 1) x += GAP - STEP;
-    // wavy road: two sines so it doesn't look like a perfect zigzag
-    const y = mid + amp * (0.74 * Math.sin(n * 0.92 + 0.4) + 0.26 * Math.sin(n * 0.37 + 1.3));
-    pts.push({ x, y, n });
-    x += STEP;
+    if (n > 1 && (n - 1) % LV.PER === 0) at += GAP;
+    want.push(at);
+    at += STEP;
   }
-  const W = x - STEP + PADR;
-  // road runs a bit past both ends
-  const all = [{ x: -40, y: mid + amp * 0.5 }, { x: GAP * 0.45, y: mid + amp * 0.35 }, ...pts, { x: W - PADR * 0.45, y: mid - amp * 0.1 }, { x: W + 40, y: mid }];
-  return { pts, all, W, H, mid, amp };
-}
-// catmull-rom -> cubic beziers
-function segs(P) {
-  const out = [];
-  for (let i = 0; i < P.length - 1; i++) {
-    const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
-    out.push([p1, { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 }, { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 }, p2]);
+  const pts = [];
+  const endLen = want[want.length - 1];
+  let endX = null;
+  while (endX == null || x < endX + PADR + 60) {
+    const y = fy(x);
+    sLen += Math.hypot(x - px, y - py);
+    samp.push({ x, y, s: sLen });
+    while (pts.length < want.length && sLen >= want[pts.length]) pts.push({ x, y, n: pts.length + 1, s: sLen });
+    if (endX == null && sLen >= endLen) endX = x;
+    px = x; py = y; x += 2;
   }
-  return out;
+  const W = endX + PADR;
+  return { pts, samp, W, H, mid, amp, lo, hi, fy };
 }
-function bez(s, t) {
-  const u = 1 - t;
-  return {
-    x: u * u * u * s[0].x + 3 * u * u * t * s[1].x + 3 * u * t * t * s[2].x + t * t * t * s[3].x,
-    y: u * u * u * s[0].y + 3 * u * u * t * s[1].y + 3 * u * t * t * s[2].y + t * t * t * s[3].y,
-  };
+// polyline path through the samples between two road lengths
+function pathPart(G, s0, s1) {
+  let d = "";
+  for (let i = 0; i < G.samp.length; i += 3) {
+    const p = G.samp[i];
+    if (p.s < s0 || p.s > s1) continue;
+    d += (d ? "L" : "M") + p.x.toFixed(1) + "," + p.y.toFixed(1);
+  }
+  return d;
 }
-const pathD = (S) => "M" + S[0][0].x.toFixed(1) + "," + S[0][0].y.toFixed(1) + S.map((s) => "C" + [s[1], s[2], s[3]].map((p) => p.x.toFixed(1) + "," + p.y.toFixed(1)).join(" ")).join("");
-
+function atLen(G, s) {
+  const S = G.samp;
+  let lo = 0, hi = S.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m].s < s) lo = m; else hi = m; }
+  return S[hi];
+}
 // road height at any x (for placing signs + scenery away from it)
-function roadY(G, x) {
-  const P = G.all;
-  for (let i = 0; i < P.length - 1; i++) if (x <= P[i + 1].x) {
-    const t = (x - P[i].x) / (P[i + 1].x - P[i].x || 1);
-    return P[i].y + (P[i + 1].y - P[i].y) * (0.5 - Math.cos(Math.PI * Math.max(0, Math.min(1, t))) / 2);
-  }
-  return G.mid;
-}
+const roadY = (G, x) => G.fy(x);
 
 // ------------------------------------------------------------------ the map
 let last = null; // last build options, for resizes
@@ -107,7 +119,7 @@ export function buildMap(root, o) {
     const b = c === LV.CHAPTERS.length - 1 ? G.W : (G.pts[(c + 1) * LV.PER - 1].x + G.pts[(c + 1) * LV.PER].x) / 2;
     return [a, b];
   });
-  const gateX = LV.CHAPTERS.map((ch, c) => c === 0 ? G.pts[0].x - GAP / 2 - 6 : (G.pts[c * LV.PER - 1].x + G.pts[c * LV.PER].x) / 2);
+  const gateX = LV.CHAPTERS.map((ch, c) => c === 0 ? Math.max(92, G.pts[0].x - 70) : (G.pts[c * LV.PER - 1].x + G.pts[c * LV.PER].x) / 2);
   LV.CHAPTERS.forEach((ch, c) => {
     const [a, b] = chX[c];
     const open = c * LV.PER + 1 <= cur;
@@ -116,39 +128,63 @@ export function buildMap(root, o) {
     map.appendChild(zone);
     scenery(map, G, c, a, b, palette, open, gateX);
   });
+  // far layer: huge faint blobs that drift slower than the road when you swipe (depth)
+  const far = el("div", "sgFar");
+  far.style.width = G.W + "px"; far.style.height = H + "px";
+  {
+    const r = rng(4242);
+    for (let x = 60; x < G.W; x += 150 + r() * 120) {
+      const lv = 6 + Math.floor(r() * 5), d = Math.round(C.RAD[lv] * 2 * (1.3 + r() * 0.8));
+      const c = Math.max(0, chX.findIndex(([a, b]) => x >= a && x < b));
+      const e = el("div", "farb");
+      e.style.cssText = `left:${x - d / 2}px;top:${(r() < 0.5 ? G.lo * 0.2 : H * 0.45) + r() * H * 0.3 - d / 2}px;width:${d}px;height:${d}px;--c:${LV.CHAPTERS[c].color};animation-delay:${(-r() * 8).toFixed(2)}s`;
+      far.appendChild(e);
+    }
+  }
+  map.appendChild(far);
+  // goo ground along the bottom: overlapping blobs in the chapter colour
+  const ground = el("div", "sgGround");
+  {
+    const r = rng(99);
+    for (let x = -40; x < G.W + 60; x += 46 + r() * 40) {
+      const c = Math.max(0, chX.findIndex(([a, b]) => x >= a && x < b));
+      const open = c * LV.PER + 1 <= cur;
+      const rad = 44 + r() * 54;
+      const e = el("div", "gb" + (open ? "" : " off"));
+      e.style.cssText = `left:${x - rad}px;top:${H - rad * 0.62 - 6}px;width:${rad * 2}px;height:${rad * 2}px;--c:${LV.CHAPTERS[c === -1 ? 0 : c].color};animation-delay:${(-r() * 5).toFixed(2)}s`;
+      ground.appendChild(e);
+    }
+  }
+  map.appendChild(ground);
 
   // the road
-  const S = segs(G.all);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", "sgRoad");
   svg.setAttribute("width", G.W); svg.setAttribute("height", H);
   svg.setAttribute("viewBox", `0 0 ${G.W} ${H}`);
-  const d = pathD(S);
+  const d = pathPart(G, 0, Infinity);
   // walked part of the road (start -> current level) gets the chapter colours
-  const walkedEnd = 2 + cur - 1; // index in G.all of the current level
-  const SW = S.slice(0, walkedEnd);
-  let walked = "";
-  if (SW.length) {
-    const grad = `<linearGradient id="sgWalk" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${G.W}" y2="0">` +
-      LV.CHAPTERS.map((ch, c) => `<stop offset="${(chX[c][0] / G.W).toFixed(4)}" stop-color="${ch.color}"/><stop offset="${(chX[c][1] / G.W).toFixed(4)}" stop-color="${ch.color}"/>`).join("") + `</linearGradient>`;
-    walked = `<defs>${grad}</defs><path d="${pathD(SW)}" class="walk"/>`;
-  }
-  svg.innerHTML = `<path d="${d}" class="edge"/><path d="${d}" class="base"/>${walked}`;
+  const curS = G.pts[cur - 1].s;
+  const grad = `<linearGradient id="sgWalk" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${G.W}" y2="0">` +
+    LV.CHAPTERS.map((ch, c) => `<stop offset="${(chX[c][0] / G.W).toFixed(4)}" stop-color="${ch.color}"/><stop offset="${(chX[c][1] / G.W).toFixed(4)}" stop-color="${ch.color}"/>`).join("") + `</linearGradient>`;
+  const walked = `<defs>${grad}</defs><path d="${pathPart(G, 0, curS)}" class="walk"/>`;
+  svg.innerHTML = `<path d="${d}" class="edge"/><path d="${d}" class="base"/>${walked}<path d="${d}" class="lane"/>`;
   // little stepping dots between levels
-  for (let i = 1; i < S.length - 1; i++) {
-    const s = S[i];
-    const from = i - 1; // level number at the start of this piece (0 = the start)
-    const lit = from < cur && from >= 1 ? true : from === 0;
-    const col = LV.CHAPTERS[Math.min(LV.CHAPTERS.length - 1, Math.floor(Math.max(0, from) / LV.PER))].color;
-    const n = i === 1 || i === S.length - 2 || s[3].x - s[0].x > STEP * 1.5 ? 4 : 2;
-    for (let k = 1; k <= n; k++) {
-      const p = bez(s, k / (n + 1));
+  const dotsBetween = (s0, s1, lit, col) => {
+    const n = Math.max(1, Math.round((s1 - s0) / 30) - 1);
+    for (let kk = 1; kk <= n; kk++) {
+      const p = atLen(G, s0 + (s1 - s0) * kk / (n + 1));
       const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       c.setAttribute("cx", p.x.toFixed(1)); c.setAttribute("cy", p.y.toFixed(1)); c.setAttribute("r", 4.2);
       c.setAttribute("class", lit ? "dot lit" : "dot");
-      if (lit) c.style.fill = col;
+      if (lit) { c.style.fill = col; c.style.color = col; }
       svg.appendChild(c);
     }
+  };
+  dotsBetween(30, G.pts[0].s - 20, true, LV.CHAPTERS[0].color);
+  for (let i = 0; i < G.pts.length - 1; i++) {
+    const n = i + 1;
+    dotsBetween(G.pts[i].s + 22, G.pts[i + 1].s - 22, n < cur, LV.CHAPTERS[Math.floor(i / LV.PER)].color);
   }
   map.appendChild(svg);
 
@@ -168,13 +204,32 @@ export function buildMap(root, o) {
     sign.querySelector("p").textContent = ch.desc;
     sign.querySelector("i span").textContent = first <= cur ? got + "/" + LV.PER * 3 : "beat level " + (first - 1);
     map.appendChild(sign);
-    const h = sign.offsetHeight || 110;
-    const upRoom = hi - 6, downRoom = H - lo - 10;
-    const up = upRoom >= h + 10 || upRoom >= downRoom;
-    sign.classList.add(up ? "up" : "down");
-    const top = up ? Math.max(4, hi - h - 10) : Math.min(H - h - 6, lo + 10);
-    sign.style.top = top + "px";
-    sign.style.setProperty("--post", Math.max(0, (up ? ys[0] - (top + h) : top - ys[0]) - 17) + "px");
+    const h = sign.offsetHeight || 110, w = (sign.offsetWidth || 164) + 8;
+    // find a free spot near the gate: not on the road, not on a level (or its stars / your blob)
+    const free = (sx, top) => {
+      if (top < 6 || top + h > H - 40 || sx - w / 2 < 4 || sx + w / 2 > G.W - 4) return false;
+      for (const p of G.pts) if (Math.abs(p.x - sx) < w / 2 + 40 && p.y > top - 42 && p.y < top + h + 105) return false;
+      for (let xx = sx - w / 2 - 14; xx <= sx + w / 2 + 14; xx += 8) { const ry = G.fy(xx); if (ry > top - 26 && ry < top + h + 26) return false; }
+      return true;
+    };
+    let best = null;
+    for (let k = 0; k <= 24 && !best; k++) {
+      for (const dx of k ? [k * 14, -k * 14] : [0]) {
+        const sx = x + dx;
+        let mn = Infinity, mx = -Infinity;
+        for (let xx = sx - w / 2 - 14; xx <= sx + w / 2 + 14; xx += 8) { const ry = G.fy(xx); mn = Math.min(mn, ry); mx = Math.max(mx, ry); }
+        const tries = [[true, mn - 36 - h], [false, mx + 36]];
+        for (const [up, top] of tries) if (free(sx, top)) { best = { sx, top, up }; break; }
+        if (best) break;
+      }
+    }
+    if (!best) { const up = G.fy(x) > G.mid; best = { sx: x, top: up ? 8 : H - h - 44, up }; }
+    sign.style.left = best.sx + "px";
+    sign.classList.add(best.up ? "up" : "down");
+    sign.style.top = best.top + "px";
+    const ry = G.fy(best.sx);
+    const post = Math.max(0, (best.up ? ry - (best.top + h) : best.top - ry) - 17);
+    sign.style.setProperty("--post", (post > 120 ? 0 : post) + "px");
   });
   // end of the road
   const endX = G.W - PADR / 2 + 10, endY = roadY(G, endX);
@@ -183,14 +238,15 @@ export function buildMap(root, o) {
   fin.innerHTML = `<img src="img/board_trophy.webp" alt=""><b>the end?</b><p>more levels coming soon</p>`;
   map.appendChild(fin);
 
-  // level nodes
+  // level nodes (they pop in one after another, starting from where you are)
   const nodes = [];
+  const startX = G.pts[(o.just && o.just < cur ? o.just : cur) - 1].x;
   for (const p of G.pts) {
     const n = p.n, dd = LV.get(n), ch = LV.CHAPTERS[dd.chapter];
     const st = o.stars(n);
     const open = n <= cur;
     const b = el("button", "sn" + (st ? " done" : "") + (n === cur && n > done ? " cur" : "") + (open ? "" : " locked") + (dd.boss ? " boss" : ""));
-    b.style.cssText = `left:${p.x}px;top:${p.y}px;--c:${ch.color}`;
+    b.style.cssText = `left:${p.x}px;top:${p.y}px;--c:${ch.color};--d:${Math.min(0.55, Math.abs(p.x - startX) / 900).toFixed(2)}s`;
     b.innerHTML = `<b></b>` + (open ? "" : `<i class="lk">${LOCK}</i>`) + (dd.boss ? `<i class="cr">${CROWN}</i>` : "") +
       (st ? `<span class="sst">${[0, 1, 2].map((i) => `<i class="${i < st ? "on" : ""}">${STAR}</i>`).join("")}</span>` : "");
     b.querySelector("b").textContent = n;
@@ -240,7 +296,8 @@ export function buildMap(root, o) {
   goBtn.querySelector("span").textContent = "level " + cur;
   goBtn.addEventListener("click", (e) => { e.stopPropagation(); o.onTap && o.onTap(); sc.scrollTo({ left: at(cur)[0] - sc.clientWidth / 2, behavior: "smooth" }); });
   root.appendChild(goBtn);
-  sc.addEventListener("scroll", setTitle, { passive: true });
+  const parallax = () => { far.style.transform = `translateX(${(sc.scrollLeft * 0.45).toFixed(1)}px)`; };
+  sc.addEventListener("scroll", () => { setTitle(); parallax(); }, { passive: true });
 
   // mouse: drag to scroll + wheel scrolls sideways (phones just swipe)
   let drag = null;
@@ -267,7 +324,7 @@ export function buildMap(root, o) {
   // where to start
   if (o.keep && prevFrac != null) sc.scrollLeft = prevFrac * sc.scrollWidth - sc.clientWidth / 2;
   else sc.scrollLeft = at(youN)[0] - sc.clientWidth / 2;
-  setTitle();
+  setTitle(); parallax();
 
   // just beat a level: stars pop on it, your blob hops to the next one, next level unlocks
   if (o.just && nodes[o.just]) {
@@ -301,7 +358,7 @@ function scenery(map, G, c, a, b, palette, open, gates) {
   const r = rng(c * 977 + 31);
   const H = G.H;
   const add = (x, y, lv, cls, extra) => {
-    const d = Math.round(C.RAD[lv] * 2 * (extra && extra.k || 1));
+    const d = Math.min(120, Math.round(C.RAD[lv] * 2 * (extra && extra.k || 1)));
     const e = el("div", "deco " + (cls || "") + (open ? "" : " dim"));
     e.textContent = C.NUMS[lv];
     e.style.cssText = `left:${x - d / 2}px;top:${y - d / 2}px;width:${d}px;height:${d}px;background:${palette[lv % palette.length]};` +
@@ -356,14 +413,20 @@ function scenery(map, G, c, a, b, palette, open, gates) {
 }
 
 // ------------------------------------------------------------------ level cards
-let cardEl = null;
-export function closeCard() { if (cardEl) { cardEl.className = ""; cardEl.innerHTML = ""; } }
+let cardEl = null, cardT = 0;
+export function closeCard() {
+  if (!cardEl || !cardEl.classList.contains("show")) return;
+  cardEl.classList.add("out");
+  clearTimeout(cardT);
+  cardT = setTimeout(() => { cardEl.className = ""; cardEl.innerHTML = ""; }, 200);
+}
 export function cardOpen() { return !!(cardEl && cardEl.classList.contains("show")); }
 
 // o: { color, ribbon, ribbonColor, fail, stars (already had), starsAnim (pop in this many), onStar(i, el), rows:[{icon,text,side,mark}],
 //      line, coins, coinsLabel, extra:[els], buttons:[el | [el, el]], onClose }
 export function openCard(o) {
   if (!cardEl) { cardEl = el("div"); cardEl.id = "card"; document.body.appendChild(cardEl); }
+  clearTimeout(cardT);
   cardEl.innerHTML = "";
   cardEl.className = "show" + (o.fail ? " fail" : "") + (o.win ? " win" : "");
   const box = el("div", "cbox");
@@ -374,7 +437,12 @@ export function openCard(o) {
 
   const rib = el("div", "ribbon");
   rib.appendChild(el("span")).textContent = o.ribbon;
-  box.append(el("i", "tail l"), el("i", "tail r"), rib);
+  // two little blobs peeking out from behind the ribbon
+  const ears = o.ears || [0, 1];
+  const eL = el("div", "ear l"), eR = el("div", "ear r");
+  eL.appendChild(blobCanvas(document.createElement("canvas"), o.look, ears[0], 64, 52, -14));
+  eR.appendChild(blobCanvas(document.createElement("canvas"), o.look, ears[1], 64, 52, 14));
+  box.append(eL, eR, rib);
   if (o.onClose) {
     const x = el("button", "cx", CROSS);
     x.setAttribute("aria-label", "close");
@@ -399,6 +467,32 @@ export function openCard(o) {
     }, 650 + i * 380);
   });
 
+  // goal tiles: big + easy to read (goal | limit)
+  if (o.tiles) {
+    const tl = el("div", "ctiles");
+    o.tiles.forEach((t, i) => {
+      const tile = el("div", "ctile" + (t.mark ? " " + t.mark : ""));
+      tile.appendChild(el("small")).textContent = t.label;
+      const mid = el("div", "ctm");
+      if (t.word) mid.appendChild(el("span")).textContent = t.word;
+      if (t.blob != null) mid.appendChild(blobCanvas(document.createElement("canvas"), o.look, t.blob, 70, 56, -6));
+      if (t.big != null) mid.appendChild(el("b")).textContent = t.big;
+      tile.appendChild(mid);
+      if (t.foot) tile.appendChild(el("em")).textContent = t.foot;
+      if (t.mark) {
+        const m = el("i", "mk " + t.mark, t.mark === "ok" ? CHECK : CROSS);
+        m.style.animationDelay = 0.3 + i * 0.18 + "s";
+        tile.appendChild(m);
+      }
+      tl.appendChild(tile);
+    });
+    box.appendChild(tl);
+  }
+  if (o.chips && o.chips.length) {
+    const ch = el("div", "cchips");
+    o.chips.forEach((c) => { ch.appendChild(el("span")).textContent = c; });
+    box.appendChild(ch);
+  }
   const rows = el("div", "crows");
   (o.rows || []).forEach((rw, i) => {
     const r = el("div", "crow");

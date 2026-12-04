@@ -8,8 +8,10 @@ import { Q } from "./quests.js";
 import { D } from "./daily.js";
 import { LV } from "./levels.js";
 import { sfx, unlockAudio, setVolume } from "./sound.js";
-import { buildMap, openCard, closeCard } from "./saga.js";
 import { Juice } from "./juice.js";
+import { buildMap, openCard, closeCard, blobCanvas } from "./saga.js";
+import { ghostOut, stagger } from "./fx.js";
+import { LANG, setLang } from "./i18n.js";
 
 const $ = (id) => document.getElementById(id);
 const cv = $("cv");
@@ -117,7 +119,7 @@ function layout() {
   const sL = parseFloat(cs.paddingLeft) || 0, sR = parseFloat(cs.paddingRight) || 0;
   const portrait = vh > vw * 1.2;
   // phones: room for the chips + level banner on top, and the cup as wide as the screen allows
-  const top = sT + (portrait ? 98 : 50);
+  const top = sT + (mode === "level" && lvl ? 132 : portrait ? 98 : 50); // back button row (+ level goal tiles)
   const bot = sB + (portrait ? 10 : 10);
   const pad = portrait ? 5 : 10;
   const sW = (vw - sL - sR - 2 * pad) / CW;
@@ -143,7 +145,6 @@ function layout() {
   R.layout(x, y, s);
   if (scoreSpot.mode === "plate") { scoreSpot.x = x + CW / 2 * s; scoreSpot.y = y + ((C.WB + CH) / 2 + 2) * s; scoreSpot.fs = 26 * s; }
   else if (scoreSpot.mode === "side") { const fs = Math.min(w * 0.17, 140); scoreSpot.x = x + w + w * 0.04 + fs / 2; scoreSpot.y = y + h / 2; scoreSpot.fs = fs; }
-  $("menuBtn").style.display = wide ? "none" : "";
 }
 window.addEventListener("resize", layout);
 window.addEventListener("orientationchange", () => setTimeout(layout, 120));
@@ -284,6 +285,7 @@ function startGame(m, n) {
   J.reset();
   R.views.clear();
   hudKey = "";
+  layout();
   updateDailyHud();
   lastBump = [0, 0]; foldT = [-9, -9];
   sfx("start");
@@ -726,22 +728,43 @@ function frame(now) {
 
 let hudKey = "";
 function updateDailyHud() {
-  const box = $("daily");
+  const box = $("daily"), lh = $("lvHud");
   if (mode === "level" && lvl && state !== "menu") {
-    box.style.display = "block";
+    box.style.display = "none";
+    lh.classList.add("show");
     const d = lvl.d;
     const [h, need] = LV.progress(d, run, score);
-    const left = d.limitKind === "time" ? Q.mmss(Math.max(0, timeLeft())) + " left" : throwsLeft() + (throwsLeft() === 1 ? " throw left" : " throws left");
-    const prog = need > 1 ? "  ·  " + h.toLocaleString("en-US") + "/" + need.toLocaleString("en-US") : "";
-    const key = d.n + left + prog;
+    const isTime = d.limitKind === "time";
+    const leftN = isTime ? Q.mmss(Math.max(0, timeLeft())) : String(Math.max(0, throwsLeft()));
+    const key = d.n + "|" + leftN + "|" + h + "|" + lvl.extra;
     if (key === hudKey) return;
+    const first = !hudKey.startsWith(d.n + "|");
     hudKey = key;
-    $("dailyTop").textContent = "level " + d.n + "  ·  " + LV.goalText(d);
-    $("dailyTop").style.color = LV.CHAPTERS[d.chapter].color;
-    $("dailyLine").textContent = left + prog;
-    $("dailyLine").style.color = (d.limitKind === "time" ? timeLeft() < 15 : throwsLeft() <= 3) ? "#ff4d5e" : "";
+    const col = LV.CHAPTERS[d.chapter].color;
+    lh.style.setProperty("--c", col);
+    if (first) {
+      lh.querySelector(".lvN").textContent = "level " + d.n;
+      const gb = $("lvGoal"), cv2 = lh.querySelector(".lvBlob");
+      cv2.style.display = d.kind === "make" || d.kind === "makeN" ? "" : "none";
+      if (d.kind === "make" || d.kind === "makeN") blobCanvas(cv2, look(), d.lv, 62, 50);
+      lh.querySelector(".lvGoalL").textContent = d.kind === "make" ? "make" : d.kind === "makeN" ? "make " + d.count : d.kind === "score" ? "points" : "merges";
+      gb.style.display = d.kind === "make" ? "none" : "";
+      lh.querySelector(".lvLimL").textContent = isTime ? "time left" : "throws left";
+      lh.classList.remove("in"); void lh.offsetWidth; lh.classList.add("in");
+    }
+    const gb = $("lvGoal");
+    if (d.kind === "makeN") gb.textContent = h + "/" + need;
+    else if (d.kind !== "make") { const k = (v) => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(v); gb.textContent = k(h) + "/" + k(need); }
+    lh.querySelector(".lvBar i").style.width = (need > 1 ? Math.min(100, h / need * 100) : 0) + "%";
+    lh.querySelector(".lvBar").style.display = need > 1 ? "" : "none";
+    const lim = $("lvLim"), was = lim.textContent;
+    lim.textContent = leftN;
+    const low = isTime ? timeLeft() < 15 : throwsLeft() <= 3;
+    lh.querySelector(".lt.lim").classList.toggle("low", low);
+    if (!first && was !== leftN && !isTime) { lim.classList.remove("bump"); void lim.offsetWidth; lim.classList.add("bump"); }
     return;
   }
+  lh.classList.remove("show");
   $("dailyTop").style.color = ""; $("dailyLine").style.color = "";
   if (mode !== "daily" || !dailyInfo || state === "menu") { box.style.display = "none"; return; }
   box.style.display = "block";
@@ -786,11 +809,11 @@ function levelEnd(won, reason) {
   store(true);
   refreshChips();
   $("daily").style.display = "none";
+  $("lvHud").classList.remove("show");
   showLevelOver(won, reason, stars, coins);
 }
 function showLevelOver(won, reason, stars, coins) {
   const d = lvl.d, ch = LV.CHAPTERS[d.chapter];
-  const limIcon = d.limitKind === "time" ? "rec_watch" : "hand_tap";
   const toMap = (then) => { mapJust = d.n; mapThen = then || null; openMenu("levels"); };
   if (won) {
     const left = d.limitKind === "time" ? Math.max(0, Math.floor(timeLeft())) : Math.max(0, throwsLeft());
@@ -806,7 +829,8 @@ function showLevelOver(won, reason, stars, coins) {
         sfx("star", 1 + i * 0.12);
         if (i === stars - 1) { const r = el.getBoundingClientRect(); confetti(r.left + r.width / 2, r.top + r.height / 2, stars === 3 ? 40 : 22); }
       },
-      rows: [{ icon: "quest_scroll", text: LV.goalText(d), mark: "ok" }, { icon: limIcon, text: leftTxt, mark: lvl.extra > 0 ? null : "ok" }],
+      look: look(), ears: [2, 3],
+      tiles: [goalTile(d, "ok"), lvl.extra > 0 ? { label: "left", big: "0", foot: leftTxt } : { label: "to spare", big: d.limitKind === "time" ? Q.mmss(left) : String(left), foot: d.limitKind === "time" ? "time" : left === 1 ? "throw" : "throws", mark: "ok" }],
       line: stars >= 3 ? "perfect! all 3 stars" : d.limitKind === "time" ? "finish faster for more stars" : "finish with more throws to spare for more stars",
       coins, coinsAnim: true,
       buttons: [next, [mkPill("retry", () => startGame("level", d.n)), mkPill("map", () => toMap())]],
@@ -820,7 +844,8 @@ function showLevelOver(won, reason, stars, coins) {
     retry.classList.add("go");
     openCard({
       fail: true, color: ch.color, ribbonColor: "#ff4d5e", ribbon: reason, sub: "level " + d.n,
-      rows: [{ icon: "quest_scroll", text: LV.goalText(d), side, mark: "x" }],
+      look: look(), ears: [0, 0],
+      tiles: [goalTile(d, "x", side)],
       extra: levelExtras(reason),
       buttons: [retry, mkPill("map", () => toMap())],
       onClose: () => { sfx("back"); toMap(); },
@@ -855,6 +880,20 @@ function levelExtras(reason) {
   p.appendChild(cost);
   return [textLine("so close?  (only 1 star if you buy)"), p];
 }
+// big goal / limit tiles on the level cards
+function fmtK(v) { return v >= 10000 ? Math.round(v / 1000) + "k" : v.toLocaleString("en-US"); }
+function goalTile(d, mark, foot) {
+  const t = { label: "goal", mark };
+  if (d.kind === "make") Object.assign(t, { word: "make", blob: d.lv });
+  else if (d.kind === "makeN") Object.assign(t, { word: "make", blob: d.lv, big: "×" + d.count });
+  else if (d.kind === "score") Object.assign(t, { big: fmtK(d.score), foot: "points" });
+  else Object.assign(t, { big: String(d.merges), foot: "merges" });
+  if (foot) t.foot = foot;
+  return t;
+}
+function limitTile(d) {
+  return d.limitKind === "time" ? { label: "time", big: Q.mmss(d.limit) } : { label: "throws", big: String(d.limit) };
+}
 // the "level N" card you see before playing
 function levelCard(n) {
   const d = LV.get(n), ch = LV.CHAPTERS[d.chapter];
@@ -862,10 +901,11 @@ function levelCard(n) {
   const play = mkPill("play", () => startGame("level", n), null, "play_pile", "play_land");
   play.classList.add("go");
   openCard({
-    color: ch.color, ribbon: (d.boss ? "boss · " : "") + "level " + n, sub: ch.name,
+    color: ch.color, ribbon: (d.boss ? "boss · " : "") + "level " + n, sub: ch.name, look: look(), ears: [0, 1],
     stars,
-    rows: [{ icon: "quest_scroll", text: LV.goalText(d) }, { icon: d.limitKind === "time" ? "rec_watch" : "hand_tap", text: LV.limitText(d) }],
-    line: LV.twistText(d) + (stars ? "  ·  more to spare = more stars" : ""),
+    tiles: [goalTile(d), limitTile(d)],
+    chips: LV.twistText(d).split("  ·  "),
+    line: stars ? "more to spare = more stars" : null,
     coins: stars ? 0 : d.reward, coinsLabel: "first clear",
     buttons: [play],
     onClose: () => { sfx("back"); closeCard(); },
@@ -910,7 +950,7 @@ function head(t, color) { const d = document.createElement("div"); d.className =
 let curView = "main";
 function showMenu(on) {
   $("menu").classList.toggle("show", on);
-  if (on) $("daily").style.display = "none";
+  if (on) { $("daily").style.display = "none"; $("lvHud").classList.remove("show"); }
 }
 function openMenu(v) {
   if (state === "play") state = "menu";
@@ -933,6 +973,7 @@ function view(v, keepScroll) {
   const list = $("list");
   const prevScroll = list.querySelector(".scroll")?.scrollTop || 0;
   const changed = v !== curView;
+  if (changed && $("menu").classList.contains("show")) ghostOut(list);
   curView = v;
   list.innerHTML = "";
   const add = (...els) => els.forEach((e) => e && list.appendChild(e));
@@ -1056,6 +1097,7 @@ function view(v, keepScroll) {
     add(row("merge effects", onOff(s.fx !== false), "fx", s.fx !== false ? "var(--green)" : "var(--grey)"));
     add(row("cup shake", onOff(s.shake !== false), "shake", s.shake !== false ? "var(--green)" : "var(--grey)"));
     add(row("show fps", onOff(s.fps), "fps", s.fps ? "var(--green)" : "var(--grey)"));
+    add(mkPill("language  ·  " + (LANG === "ro" ? "română" : "english"), () => { setLang(LANG === "ro" ? "en" : "ro"); view("settings"); }, "var(--blue)"));
     add(textLine("performance mode = smoother on slow phones. auto = turns on by itself if the game lags"));
     add(textLine("your progress is saved in this browser on this device"));
     add(textLine("merge sound: \"soft-blip-E Major\" by newagesoup (freesound, CC BY 4.0). other sounds CC0, list in sfx/CREDITS.txt"));
@@ -1077,7 +1119,7 @@ function view(v, keepScroll) {
     add(gap());
     add(mkPill("back", () => view("main")));
   }
-  if (changed) { list.classList.remove("pop"); void list.offsetWidth; list.classList.add("pop"); }
+  if (changed) { list.classList.remove("pop"); void list.offsetWidth; list.classList.add("pop"); stagger(list); }
 }
 
 // ---- shop rows

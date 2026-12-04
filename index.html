@@ -22,11 +22,15 @@
 <canvas id="cv"></canvas>
 
 <div id="hud">
-  <button id="menuBtn" class="chip btn">wobblo</button>
+  <button id="menuBtn" class="btn" aria-label="back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>back</span></button>
   <div id="chips">
     <div class="chip" id="chipBest"><img src="img/board_trophy.webp" alt=""><span>0</span></div>
     <div class="chip" id="chipCoins"><img src="img/p_coins1.webp" alt=""><span>0</span></div>
     <div class="chip" id="chipStreak"><img src="img/p_flame.webp" alt=""><span>0</span></div>
+  </div>
+  <div id="lvHud">
+    <div class="lt goal"><small class="lvN">level 1</small><div class="lvRow"><span class="lvGoalL">make</span><canvas class="lvBlob"></canvas><b id="lvGoal"></b></div><i class="lvBar"><i></i></i></div>
+    <div class="lt lim"><small class="lvLimL">throws left</small><b id="lvLim">0</b></div>
   </div>
   <div id="daily"><div id="dailyTop"></div><div id="dailyLine"></div></div>
   <div id="fps"></div>
@@ -37,7 +41,7 @@
 
 <div id="menu" class="overlay">
   <div id="menuBg"></div>
-  <div id="logo">wobblo<small></small></div>
+  <div id="logo"><span translate="no" class="notranslate">wobblo</span><small></small></div>
   <div id="list"></div>
   <div id="saga"></div>
 </div>
