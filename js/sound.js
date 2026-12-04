@@ -22,17 +22,44 @@ const LIST = {
   coin: ["coin", 0.45, 0.3], buy: ["buy", 0.6, 0.6], nope: ["nope", 0.5, 0], star: ["star", 0.42, 0.5], win: ["win", 0.85, 0.5],
   over2: ["over2", 0.55, 0.5],
 };
-// merge sound, one file per blob size (m1 = 1+1 ... m17), made from merge.mp3 "tape speed" style
-// (tools/make_sfx.py): pitch + speed change together, no time-stretch, so it keeps the original quality.
-// 1+1 = highest + quickest, a step lower every size; from 128 up big steps: slower, deeper, softer.
+// merge sound, one file per blob size (m1 = 1+1 ... m17), made from merge.mp3 by tools/make_sfx.py
+// with geo's speed + pitch per size from the merge tuner. 1+1 = high + quick, 131k = 0.02x, very deep.
 // speed per size (= SPEED in tools/make_sfx.py, keep them the same), also used by the vibration
-export const MERGE_TEMPO = [1, 1.682, 1.542, 1.414, 1.297, 1.189, 1.091, 0.944, 0.841, 0.749, 0.667, 0.595, 0.53, 0.486, 0.445, 0.42, 0.397, 0.375];
-for (let L = 1; L <= 17; L++) LIST["m" + L] = ["m" + L, 0.55, 0.6];
+export const MERGE_TEMPO = [1, 2.28, 1.54, 1.44, 1.28, 1.13, 1.00, 0.86, 0.74, 0.64, 0.50, 0.37, 0.26, 0.20, 0.15, 0.10, 0.05, 0.02];
+// echo: the long slow ones (2k+) get less of the room echo, or they turn into mud
+for (let L = 1; L <= 17; L++) LIST["m" + L] = ["m" + L, 0.55, L <= 11 ? 0.6 : 0.6 * 0.75 ** (L - 11)];
+
+// merge sounds that are still ringing. big ones are 3-4.7s long, so they're managed:
+//  - only one long tail (2k+) at a time: a new one fades the old one out
+//  - max 4 merge sounds at once: the oldest fades out quick
+//  - win / game over / level start fade the long tails out so they never cover those
+const voices = [];
+function fadeOut(vc, tc) {
+  if (vc.dead) return;
+  vc.dead = true;
+  const now = ctx.currentTime;
+  try {
+    vc.g.gain.cancelScheduledValues(now);
+    vc.g.gain.setValueAtTime(vc.g.gain.value, now);
+    vc.g.gain.setTargetAtTime(0, now, tc);
+    vc.src.stop(now + tc * 6);
+  } catch (e) { /* */ }
+}
+function fadeTails(tc) { for (const vc of voices) if (vc.L >= 11 && ctx.currentTime - vc.t0 > 0.05) fadeOut(vc, tc); }
 
 // merge sound for a blob size (played at its real speed: no extra resampling = cleanest sound)
 export function mergeSfx(L, v = 1) {
   const k = Math.max(1, Math.min(17, L | 0));
-  sfx("m" + k, 1, v);
+  if (!ctx) return;
+  if (k >= 11) fadeTails(0.12);
+  const vc = sfx("m" + k, 1, v);
+  if (!vc) return;
+  vc.L = k;
+  vc.t0 = ctx.currentTime;
+  voices.push(vc);
+  vc.src.onended = () => { const i = voices.indexOf(vc); if (i >= 0) voices.splice(i, 1); };
+  const live = voices.filter((x) => !x.dead);
+  if (live.length > 4) fadeOut(live[0], 0.05);
 }
 
 // download the files right away (no audio needed for that), decode once audio is unlocked
@@ -103,7 +130,16 @@ export function unlockAudio() {
     try { ctx = new AC({ latencyHint: "interactive" }); } catch (e) { ctx = new AC(); }
     master = ctx.createGain();
     master.gain.value = vol;
-    master.connect(ctx.destination);
+    // safety limiter: only kicks in when lots of sounds stack up and would clip / crackle
+    let out = ctx.destination;
+    try {
+      const lim = ctx.createDynamicsCompressor();
+      lim.threshold.value = -4; lim.knee.value = 4; lim.ratio.value = 20;
+      lim.attack.value = 0.002; lim.release.value = 0.2;
+      lim.connect(ctx.destination);
+      out = lim;
+    } catch (e) { /* old browser: no limiter */ }
+    master.connect(out);
     // a little room echo, like the Roblox version
     const delay = ctx.createDelay(1);
     delay.delayTime.value = 0.16;
@@ -150,6 +186,7 @@ export function sfx(name, pitch = 1, v = 1, delay = 0) {
   const now = ctx.currentTime;
   if (!delay && last[name] && now - last[name] < 0.03) return; // same sound twice in one frame = once
   last[name] = now;
+  if (name === "win" || name === "over" || name === "start") fadeTails(0.08);
   const s = ctx.createBufferSource();
   s.buffer = buf;
   s.playbackRate.value = Math.max(0.25, Math.min(4, pitch));
@@ -164,4 +201,5 @@ export function sfx(name, pitch = 1, v = 1, delay = 0) {
     e.connect(wet);
   }
   s.start(now + delay);
+  return { src: s, g };
 }
