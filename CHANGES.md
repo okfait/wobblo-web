@@ -27,3 +27,9 @@
 - **Real sounds.** The synth beeps are gone. The game now uses real recorded sounds from Kenney (CC0 / free to use), pitched per blob size like before. Roblox's own sounds can't be used: they're licensed for Roblox only and the Roblox servers won't hand them out to a website.
 - **Levels mode (new, not in Roblox).** 60 levels in 6 chapters (squishy start, pattern pile, floaty town, heavy rain, big league, the gauntlet). Each level has a goal (make a blob, get points, do merges, make several blobs) and a limit (throws or time). 1 to 3 stars depending on how much you have left. Every 10th level is a boss. Coins for the first clear and for each new star. Out of throws/time = buy +5 throws / +30 s with coins (max 3 times, only 1 star then). Limits were tuned by a bot that played every level.
 - Desktop: the cup sits a bit lower so the level / daily banner never covers it.
+
+## update 3 (map + darker menu)
+- **Levels map is now a saga-style road** you swipe sideways (level 1 on the left). Levels are blobs on a winding road, stars above the ones you beat, bosses get a crown, locked ones are grey. Each chapter has its own sign and its own scenery made of faint blobs (floating ones in floaty town, rain in heavy rain, little pattern piles in pattern pile). Your own blob (equipped skin) bounces over your next level. A "level N" button brings you back to it if you scroll away. Mouse: drag or scroll wheel.
+- **Level cards**: tapping a level opens a card (goal checklist, stars you have, coins for first clear, big play button). Finishing a level shows a "level done!" card where the stars pop in one by one, the goals get ticked, coins count up, and "next" takes you back to the map where your blob hops to the next level and opens it. Failing shows a red card with your progress, the buy-more-throws option, retry and map.
+- **Darker background**: menus are now near-black so the buttons stand out; the classic cup page is darker too.
+

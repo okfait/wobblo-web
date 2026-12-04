@@ -77,7 +77,7 @@ export class Renderer {
     this.waves = [];
     this.palette = C.COLORS;
     this.skin = {};
-    this.cup = { page: "#171717", plate: "#2c2c35", inside: "#000000", rim: "#1c1c24" };
+    this.cup = { page: "#0e0e0e", plate: "#2c2c35", inside: "#000000", rim: "#1c1c24" };
     this.fxStyle = "classic";
     this.lite = false;
     this.fxOff = false;
@@ -112,7 +112,7 @@ export class Renderer {
     const g = this.g;
     const W = this.cv.width, H = this.cv.height;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = this.cup.page || "#171717";
+    g.fillStyle = this.cup.page || "#0e0e0e";
     g.fillRect(0, 0, W, H);
     if (ui.drawSides) ui.drawSides(g, dpr);
     const s = this.scale * dpr;

@@ -52,7 +52,7 @@ S.ITEMS = [
   { id: "skin_neon", kind: "skin", name: "neon", coins: 5000, see: 0.9, glow: true, ring2: true, label: "#ffffff" },
 
   // ---------------- cup themes
-  { id: "cup_classic", kind: "cup", name: "classic", free: true, page: "#171717", plate: "#2c2c35", inside: "#000000", rim: "#1c1c24" },
+  { id: "cup_classic", kind: "cup", name: "classic", free: true, page: "#0e0e0e", plate: "#2c2c35", inside: "#000000", rim: "#1c1c24" },
   { id: "cup_mint", kind: "cup", name: "mint", coins: 450, page: "#0d1a16", plate: "#5fbf9f", inside: "#04100c", rim: "#2f7a63" },
   { id: "cup_midnight", kind: "cup", name: "midnight", coins: 700, page: "#0b1020", plate: "#25305a", inside: "#05070f", rim: "#141b33" },
   { id: "cup_forest", kind: "cup", name: "forest", unlock: 9, page: "#0e1a12", plate: "#2f4a35", inside: "#06100a", rim: "#16261a" },

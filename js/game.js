@@ -8,6 +8,7 @@ import { Q } from "./quests.js";
 import { D } from "./daily.js";
 import { LV } from "./levels.js";
 import { sfx, unlockAudio, setVolume } from "./sound.js";
+import { buildMap, openCard, closeCard } from "./saga.js";
 
 const $ = (id) => document.getElementById(id);
 const cv = $("cv");
@@ -232,6 +233,7 @@ function startGame(m, n) {
   state = "play";
   gameActive = true;
   ui.sel = null; ui.dragging = false;
+  closeCard();
   showMenu(false);
   showOver(false);
   R.particles = []; R.floaters = []; R.waves = [];
@@ -692,59 +694,51 @@ function levelEnd(won, reason) {
   showLevelOver(won, reason, stars, coins);
 }
 function showLevelOver(won, reason, stars, coins) {
-  const d = lvl.d;
-  const o = $("over");
-  $("overNew").textContent = won ? (d.boss ? "boss beaten!" : "level complete!") : "";
-  $("overNew").classList.remove("show");
-  const sc = $("overScore");
-  sc.className = won ? "stars" : "txt";
+  const d = lvl.d, ch = LV.CHAPTERS[d.chapter];
+  const limIcon = d.limitKind === "time" ? "rec_watch" : "hand_tap";
+  const toMap = (then) => { mapJust = d.n; mapThen = then || null; openMenu("levels"); };
   if (won) {
-    sc.innerHTML = "";
-    for (let i = 0; i < 3; i++) { const st = document.createElement("span"); st.textContent = "★"; sc.appendChild(st); }
-  } else sc.textContent = reason;
-  $("overBest").textContent = "level " + d.n + "  ·  " + LV.goalText(d);
-  $("overCoins").textContent = coins > 0 ? "+" + coins + " coins" : "";
-  $("overCont").textContent = "";
-  $("contBtns").innerHTML = "";
-  const btns = $("overBtns");
-  btns.innerHTML = "";
-  if (won) {
-    setTimeout(() => {
-      if (state !== "over") return;
-      $("overNew").classList.add("show");
-      const r = $("overNew").getBoundingClientRect();
-      confetti(r.left + r.width / 2, r.top + r.height / 2, 30);
-    }, 700);
-    // stars pop in one by one
-    [...sc.children].forEach((st, i) => setTimeout(() => {
-      if (state !== "over" || i >= stars) return;
-      st.classList.add("on");
-      sfx("star", 1 + i * 0.12);
-    }, 900 + i * 330));
-    const next = d.n < LV.COUNT ? mkPill("next level", () => startGame("level", d.n + 1), "var(--green)") : null;
-    btns.append(...[next, mkPill("map", () => { showOver(false); openMenu("levels"); })].filter(Boolean));
-    if (stars < 3) $("overCont").textContent = d.limitKind === "time" ? "finish faster for more stars" : "finish with throws to spare for more stars";
+    const left = d.limitKind === "time" ? Math.max(0, Math.floor(timeLeft())) : Math.max(0, throwsLeft());
+    const leftTxt = lvl.extra > 0 ? "used extra " + (d.limitKind === "time" ? "time" : "throws")
+      : d.limitKind === "time" ? Q.mmss(left) + " to spare" : left + (left === 1 ? " throw" : " throws") + " to spare";
+    const next = d.n < LV.COUNT ? mkPill("next", () => toMap(() => levelCard(d.n + 1)), null, "play_pile", "play_land") : null;
+    if (next) next.classList.add("go");
+    const card = openCard({
+      win: true, color: ch.color, ribbon: d.boss ? "boss beaten!" : "level " + d.n + " done!",
+      sub: d.boss ? "level " + d.n + "  ·  " + ch.name : null,
+      starsAnim: stars,
+      onStar: (i, el) => {
+        sfx("star", 1 + i * 0.12);
+        if (i === stars - 1) { const r = el.getBoundingClientRect(); confetti(r.left + r.width / 2, r.top + r.height / 2, stars === 3 ? 40 : 22); }
+      },
+      rows: [{ icon: "quest_scroll", text: LV.goalText(d), mark: "ok" }, { icon: limIcon, text: leftTxt, mark: lvl.extra > 0 ? null : "ok" }],
+      line: stars >= 3 ? "perfect! all 3 stars" : d.limitKind === "time" ? "finish faster for more stars" : "finish with more throws to spare for more stars",
+      coins, coinsAnim: true,
+      buttons: [next, [mkPill("retry", () => startGame("level", d.n)), mkPill("map", () => toMap())]],
+      onClose: () => { sfx("back"); toMap(); },
+    });
+    void card;
   } else {
-    levelExtras(reason);
-    btns.append(mkPill("retry", () => startGame("level", d.n), "var(--green)"), mkPill("map", () => { showOver(false); openMenu("levels"); }));
+    const [h, need] = LV.progress(d, run, score);
+    const side = d.kind === "make" ? "best " + C.NUMS[Math.max(0, run.maxL)] : h.toLocaleString("en-US") + "/" + need.toLocaleString("en-US");
+    const retry = mkPill("retry", () => startGame("level", d.n), null, "play_pile", "play_land");
+    retry.classList.add("go");
+    openCard({
+      fail: true, color: ch.color, ribbonColor: "#ff4d5e", ribbon: reason, sub: "level " + d.n,
+      rows: [{ icon: "quest_scroll", text: LV.goalText(d), side, mark: "x" }],
+      extra: levelExtras(reason),
+      buttons: [retry, mkPill("map", () => toMap())],
+      onClose: () => { sfx("back"); toMap(); },
+    });
   }
-  o.className = "overlay show" + (won ? " win" : "");
-  requestAnimationFrame(() => {
-    o.classList.add("anim1");
-    setTimeout(() => { if (state === "over") o.classList.add("anim2"); }, 300);
-    setTimeout(() => { if (state === "over") o.classList.add("anim3"); }, 600);
-  });
 }
-// ran out: buy more throws / time, or the usual pop-blobs continues when the cup is full
+// ran out: buy more throws / time (nothing to buy when the cup filled up)
 function levelExtras(reason) {
-  const d = lvl.d, box = $("contBtns");
-  box.innerHTML = "";
-  if (reason === "cup full!") { refreshCont(); return; }
-  if (lvl.buys >= LV.EXTRA_COST.length) return;
+  const d = lvl.d;
+  if (reason === "cup full!" || lvl.buys >= LV.EXTRA_COST.length) return [];
   const price = LV.EXTRA_COST[lvl.buys];
   const can = save.coins >= price;
   const label = d.limitKind === "time" ? "+" + LV.EXTRA.time + " seconds" : "+" + LV.EXTRA.throws + " throws";
-  $("overCont").textContent = "so close?  (only 1 star if you buy)";
   const p = mkPill(label, () => {
     if (save.coins < price) { sfx("nope"); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
     save.coins -= price;
@@ -754,16 +748,52 @@ function levelExtras(reason) {
     lvl.endT = null;
     hudKey = "";
     state = "play"; gameActive = true;
-    showOver(false);
+    closeCard();
     updateDailyHud();
   }, "#e6e6ea", d.limitKind === "time" ? "rec_watch" : "hand_tap");
+  p.classList.add("buy");
   if (!can) p.classList.add("cant");
   const cost = document.createElement("span");
   cost.className = "cost";
   cost.innerHTML = `<img src="img/p_coins1.webp" alt="">` + price;
   cost.style.color = can ? "var(--green)" : "#ff4d5e";
   p.appendChild(cost);
-  box.appendChild(p);
+  return [textLine("so close?  (only 1 star if you buy)"), p];
+}
+// the "level N" card you see before playing
+function levelCard(n) {
+  const d = LV.get(n), ch = LV.CHAPTERS[d.chapter];
+  const stars = save.levels[n] || 0;
+  const play = mkPill("play", () => startGame("level", n), null, "play_pile", "play_land");
+  play.classList.add("go");
+  openCard({
+    color: ch.color, ribbon: (d.boss ? "boss · " : "") + "level " + n, sub: ch.name,
+    stars,
+    rows: [{ icon: "quest_scroll", text: LV.goalText(d) }, { icon: d.limitKind === "time" ? "rec_watch" : "hand_tap", text: LV.limitText(d) }],
+    line: LV.twistText(d) + (stars ? "  ·  more to spare = more stars" : ""),
+    coins: stars ? 0 : d.reward, coinsLabel: "first clear",
+    buttons: [play],
+    onClose: () => { sfx("back"); closeCard(); },
+  });
+}
+let mapJust = 0, mapThen = null;
+function showMap() {
+  const just = mapJust, then = mapThen;
+  mapJust = 0; mapThen = null;
+  buildMap($("saga"), {
+    done: levelsDone(), stars: (n) => save.levels[n] || 0, total: starsTotal(), look: look(), best: save.bestLevel,
+    just,
+    onPick: (n, open) => {
+      unlockAudio();
+      if (!open) { sfx("nope"); note("beat level " + (levelsDone() + 1) + " first", "var(--gold)"); return false; }
+      sfx("click");
+      levelCard(n);
+      return true;
+    },
+    onBack: () => { unlockAudio(); sfx("back"); view("main"); },
+    onTap: () => { unlockAudio(); sfx("click"); },
+    onHop: () => { if (then && curView === "levels" && $("menu").classList.contains("show")) setTimeout(then, 350); },
+  });
 }
 function starsTotal() { let t = 0; for (const k in save.levels) t += save.levels[k]; return t; }
 function levelsDone() { let n = 0; while (save.levels[n + 1]) n++; return n; }
@@ -792,6 +822,7 @@ function openMenu(v) {
   ui.dragging = false; ui.sel = null; activePointer = null;
   if (world) world.lockSel = null;
   hint(null);
+  closeCard();
   showMenu(true);
   view(v);
 }
@@ -812,6 +843,7 @@ function view(v, keepScroll) {
   const add = (...els) => els.forEach((e) => e && list.appendChild(e));
   $("logo").querySelector("small").textContent = C.VERSION;
   $("logo").style.display = v === "main" ? "" : "none";
+  $("menu").classList.toggle("mapmode", v === "levels");
   refreshChips();
 
   if (v === "main") {
@@ -840,69 +872,7 @@ function view(v, keepScroll) {
     add(r2);
     void dInfo;
   } else if (v === "levels") {
-    add(head("levels", "#c56cff"));
-    const sc = document.createElement("div");
-    sc.className = "scroll map";
-    const done = levelsDone();
-    let cur = null;
-    LV.CHAPTERS.forEach((ch, c) => {
-      const h = document.createElement("div");
-      h.className = "qsec";
-      h.innerHTML = `<div></div><span></span>`;
-      h.children[0].textContent = (c + 1) + ". " + ch.name;
-      h.children[0].style.color = ch.color;
-      let got = 0;
-      for (let i = 1; i <= LV.PER; i++) got += save.levels[c * LV.PER + i] || 0;
-      h.children[1].textContent = got + "/" + LV.PER * 3 + " ★";
-      sc.appendChild(h);
-      const t = document.createElement("div");
-      t.className = "text";
-      t.textContent = ch.desc;
-      sc.appendChild(t);
-      const grid = document.createElement("div");
-      grid.className = "lvgrid";
-      for (let i = 1; i <= LV.PER; i++) {
-        const n = c * LV.PER + i;
-        const d = LV.get(n);
-        const b = document.createElement("button");
-        const stars = save.levels[n] || 0;
-        const open = n <= done + 1;
-        b.className = "lvb" + (stars ? " done" : "") + (!open ? " locked" : "") + (n === done + 1 ? " cur" : "") + (d.boss ? " boss" : "");
-        b.style.setProperty("--c", ch.color);
-        b.innerHTML = `<b></b><i></i>`;
-        b.querySelector("b").textContent = open ? n : "🔒";
-        b.querySelector("i").textContent = stars ? "★".repeat(stars) + "☆".repeat(3 - stars) : d.boss ? "boss" : "";
-        b.addEventListener("click", () => {
-          unlockAudio();
-          if (!open) { sfx("nope"); note("beat level " + (done + 1) + " first", "var(--gold)"); return; }
-          sfx("click");
-          view("lv_" + n);
-        });
-        if (n === done + 1) cur = b;
-        grid.appendChild(b);
-      }
-      sc.appendChild(grid);
-    });
-    add(sc);
-    add(mkPill("back", () => view("main")));
-    if (!changed || keepScroll) sc.scrollTop = prevScroll;
-    else if (cur) requestAnimationFrame(() => { sc.scrollTop = Math.max(0, cur.offsetTop - sc.offsetTop - sc.clientHeight / 2 + 30); });
-  } else if (v.startsWith("lv_")) {
-    const n = Number(v.slice(3));
-    const d = LV.get(n), ch = LV.CHAPTERS[d.chapter];
-    add(head((d.boss ? "boss · " : "") + "level " + n, ch.color));
-    add(mkPill(LV.goalText(d), null, "#e6e6ea", "quest_scroll"));
-    add(mkPill(LV.limitText(d), null, "#bdbdbd", d.limitKind === "time" ? "rec_watch" : "hand_tap"));
-    add(textLine(LV.twistText(d)));
-    const stars = save.levels[n] || 0;
-    const sd = document.createElement("div");
-    sd.className = "stars small";
-    for (let i = 0; i < 3; i++) { const st = document.createElement("span"); st.textContent = "★"; if (i < stars) st.className = "on"; sd.appendChild(st); }
-    add(sd);
-    add(textLine(stars ? "best: " + stars + " star" + (stars > 1 ? "s" : "") + "  ·  more to spare = more stars" : "first clear: +" + d.reward + " coins"));
-    add(gap());
-    add(mkPill("play", () => startGame("level", n), "var(--green)", "play_pile", "play_land"));
-    add(mkPill("back", () => view("levels")));
+    showMap();
   } else if (v === "mode") {
     add(mkPill("start with blobs", () => startGame("blobs"), "var(--text)", "mode_pile"));
     add(mkPill("start empty", () => startGame("empty"), "var(--text)", "mode_cup"));
