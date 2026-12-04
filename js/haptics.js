@@ -67,7 +67,7 @@ export const H = {
   // cup landing at the start of a level
   land() { play([28, 70, 10]); },
   win() { play([20, 80, 20, 80, 45]); },
-  lose() { play([60, 90, 40]); },
+  lose() { play([140, 60, 90, 70, 50, 80, 30]); },
   // side sensor getting pushed in
   fold(st) { play([6 + st * 4]); },
   // merge: matched to the merge sound. small blobs = one quick light buzz,

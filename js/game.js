@@ -413,7 +413,7 @@ function gameOver() {
   save.bestLevel = Math.max(save.bestLevel, world.best);
   store(true);
   refreshChips();
-  sfx("over"); sfx("over2"); H.lose();
+  overScare();
   showOver(true, { newBest, coins });
 }
 
@@ -811,11 +811,7 @@ function frame(now) {
     if (dailyInfo && dailyInfo.id === "rush" && run.t >= D.RUSH) world.over = true;
     if (lvl) levelTick();
     if (state === "play" && world.over) { endRunStats(); gameOver(); }
-    if (world.full > 0.6) {
-      const p = (world.full - 0.6) / 0.4;
-      warnT -= dt;
-      if (warnT <= 0) { sfx("warn", 1 + p * 0.45); warnT = Math.max(0.2, 0.8 - p * 0.6); }
-    } else warnT = 0;
+    // (no extra warning beeps when both sensors are pushed: only the sensor sound plays, the red edge glow warns)
   }
   // score rolls up to what has landed (orbs), and never lags behind once they're all in
   if (J.orbs.length === 0 || state !== "play") J.bank = score;
@@ -855,6 +851,29 @@ function leanStep() {
     const dx = Math.cos(ui.aim.ang), dy = Math.sin(ui.aim.ang);
     L.tx = dx * A; L.ty = dy * A * 0.35; L.tr = dx * A * 0.0042;
   } else { L.tx = 0; L.ty = 0; L.tr = 0; }
+}
+// game over "jumpscare": louder + higher game over sounds, a red flash and a hard screen shake that slowly calms down
+let scareRaf = 0;
+function overScare() {
+  sfx("over", 1.14, 1.6); sfx("over2", 1.12, 1.6); H.lose();
+  const fl = $("scare");
+  fl.classList.remove("on"); void fl.offsetWidth; fl.classList.add("on");
+  if (save.set.shake === false) return;
+  const el = document.body, T = 2.1, t0 = performance.now();
+  cancelAnimationFrame(scareRaf);
+  const step = (now) => {
+    const t = (now - t0) / 1000;
+    if (t >= T) { el.style.transform = ""; return; }
+    const k = Math.pow(1 - t / T, 2.2);           // strong at first, slowly calms down
+    const a = 34 * k, f = t * 38;
+    const x = a * (Math.sin(f * 1.0) + 0.5 * Math.sin(f * 2.3 + 1)) / 1.5;
+    const y = a * 0.8 * (Math.sin(f * 1.3 + 2) + 0.5 * Math.sin(f * 2.9)) / 1.5;
+    const r = 2.2 * k * Math.sin(f * 0.9 + 0.5);
+    const z = 1 + 0.06 * Math.max(0, 1 - t / 0.18) * (t < 0.18 ? 1 : 0);
+    el.style.transform = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px) rotate(" + r.toFixed(2) + "deg) scale(" + z.toFixed(3) + ")";
+    scareRaf = requestAnimationFrame(step);
+  };
+  scareRaf = requestAnimationFrame(step);
 }
 function leanOff() { Object.assign(R.lean, { x: 0, y: 0, r: 0, vx: 0, vy: 0, vr: 0, tx: 0, ty: 0, tr: 0 }); }
 R.onLand = () => {
@@ -1015,7 +1034,7 @@ function levelEnd(won, reason) {
     save.levels[d.n] = Math.max(had, stars);
     save.coins += coins;
     sfx("win"); H.win();
-  } else { sfx("over"); sfx("over2"); H.lose(); }
+  } else overScare();
   store(true);
   refreshChips();
   $("daily").style.display = "none";

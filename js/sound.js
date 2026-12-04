@@ -22,16 +22,17 @@ const LIST = {
   coin: ["coin", 0.45, 0.3], buy: ["buy", 0.6, 0.6], nope: ["nope", 0.5, 0], star: ["star", 0.42, 0.5], win: ["win", 0.85, 0.5],
   over2: ["over2", 0.55, 0.5],
 };
-// merge sound, one file per blob size (m1 = 2 ... m17), made from merge.mp3 with real time-stretch + pitch shift
-// (tools/make_sfx.py): small blobs = quicker, a touch higher. from 128 up: slower + deeper every size.
-// tempo per size, also used by the vibration so the buzz rhythm follows the sound
-export const MERGE_TEMPO = [1.5, 1.45, 1.38, 1.31, 1.24, 1.17, 1.1, 0.86, 0.74, 0.636, 0.547, 0.47, 0.405, 0.36, 0.36, 0.36, 0.36, 0.36];
-for (let L = 1; L <= 17; L++) LIST["m" + L] = ["m" + L, 0.55 + Math.min(0.12, Math.max(0, L - 6) * 0.02), 0.6];
+// merge sound, one file per blob size (m1 = 1+1 ... m17), made from merge.mp3 "tape speed" style
+// (tools/make_sfx.py): pitch + speed change together, no time-stretch, so it keeps the original quality.
+// 1+1 = highest + quickest, a step lower every size; from 128 up big steps: slower, deeper, softer.
+// speed per size (= SPEED in tools/make_sfx.py, keep them the same), also used by the vibration
+export const MERGE_TEMPO = [1, 1.682, 1.542, 1.414, 1.297, 1.189, 1.091, 0.944, 0.841, 0.749, 0.667, 0.595, 0.53, 0.486, 0.445, 0.42, 0.397, 0.375];
+for (let L = 1; L <= 17; L++) LIST["m" + L] = ["m" + L, 0.55, 0.6];
 
-// merge sound for a blob size: tiny random detune so repeats don't sound copy-pasted
+// merge sound for a blob size (played at its real speed: no extra resampling = cleanest sound)
 export function mergeSfx(L, v = 1) {
   const k = Math.max(1, Math.min(17, L | 0));
-  sfx("m" + k, 0.985 + Math.random() * 0.03, v);
+  sfx("m" + k, 1, v);
 }
 
 // download the files right away (no audio needed for that), decode once audio is unlocked

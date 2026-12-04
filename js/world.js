@@ -1304,7 +1304,9 @@ export class World {
     const R0 = C.BR + BEAD, RANGE = C.SENSE_RANGE;
     for (let k = 0; k < 2; k++) {
       const o = this.bumpers[k];
-      const cx = k === 0 ? (WL + C.B_OUT - C.BR) : (WR - C.B_OUT + C.BR);
+      // sensing zone stays where the old (more exposed) pad was, so the game is just as long as before
+      const SO = C.SENSE_OUT ?? C.B_OUT;
+      const cx = k === 0 ? (WL + SO - C.BR) : (WR - SO + C.BR);
       const cy = C.PORT_Y;
       const reach = R0 + RANGE;
       let gap = 1e9;
@@ -1325,9 +1327,12 @@ export class World {
       const near = max(0, min(1, 1 - gap / RANGE));
       const target = max(0, min(C.B_MAX, max(near * C.B_MAX * C.NEAR_CAP, o.load * C.BUMP_GAIN)));
       o.d += (target - o.d) * min(1, dt * (target > o.d ? 6 : 2.5));
-      const pt = max(0, min(C.B_MAX, o.load * C.BUMP_GAIN));
-      if (pt > o.pos) o.goal = o.pos + (pt - o.pos) * min(1, dt * 6);
-      else if (o.load <= 0) o.goal = o.pos + (pt - o.pos) * min(1, dt * 2.5);
+      // how far the pad itself gets shoved into the wall (what you see)
+      // shoved by contact, and sunk in further the more the sensor is crowded (so you can see it working)
+      const crowd = C.PUSH_D ? Math.pow(o.d / C.B_MAX, 0.8) * C.PUSH_MAX * C.PUSH_D : 0;
+      const pt = max(0, min(C.PUSH_MAX ?? C.B_MAX, max(crowd, o.load * (C.PUSH_GAIN ?? C.BUMP_GAIN))));
+      if (pt > o.pos) o.goal = o.pos + (pt - o.pos) * min(1, dt * (C.PUSH_IN ?? 6));
+      else if (o.load <= 0 || pt < o.pos) o.goal = o.pos + (pt - o.pos) * min(1, dt * 2.5);
       else o.goal = o.pos;
     }
     this.full = min(this.bumpers[0].d, this.bumpers[1].d) / C.B_MAX;
