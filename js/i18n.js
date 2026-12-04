@@ -55,7 +55,7 @@ const RO = {
   "every other": "din două în două", "castle": "castel", "towers": "turnuri", "guards": "gărzi", "big blobs": "blob-uri mari", "tiny blobs": "blob-uri mici",
   "floaty": "plutitor", "heavy": "greu", "3 minute rush": "goana de 3 minute", "the row only gives 1s and 2s": "rândul dă doar 1 și 2",
   "low gravity, everything floats": "gravitație mică, totul plutește", "everything falls faster": "totul cade mai repede", "best score in 3 minutes": "cel mai mare scor în 3 minute",
-  "to spare": "rămase", "left": "rămase", "throw": "aruncare", "score": "scor", "free": "gratis", "owned": "ai deja", "equipped": "echipat", "use": "folosește", "the end": "final",
+  "to spare": "rămase", "left": "rămase", "throw": "aruncare", "score": "scor", "free": "gratis", "owned": "ai deja", "equipped": "echipat", "tap again": "mai apasă", "use": "folosește", "the end": "final",
 };
 // phrases with numbers in them
 const PAT = [

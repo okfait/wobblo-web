@@ -137,12 +137,40 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 }
 .item:hover { background: var(--pill-hi); }
 .item:active { transform: scale(.97); }
-.item canvas, .item .prev { width: 92px; height: 54px; flex-shrink: 0; border-radius: 14px; }
-.item .name { flex: 1; font-size: 16px; color: #e6e6ea; text-align: left; }
-.item .price { font-size: 15px; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.item canvas, .item .prev { width: 92px; height: 54px; flex-shrink: 0; border-radius: 14px; display: block; }
+.item .pvw { position: relative; flex-shrink: 0; }
+.item .pvw .lk { position: absolute; right: -5px; bottom: -5px; width: 26px; height: 26px; border-radius: 50%; background: #2a2a2a; color: #cfcfcf;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px var(--pill), 0 2px 0 #000; }
+.item .pvw .lk svg { width: 15px; height: 15px; }
+.item.forsale canvas, .item.locked canvas { filter: saturate(.55) brightness(.75); }
+.item .name { flex: 1; min-width: 0; font-size: 16px; color: #e6e6ea; text-align: left; overflow: hidden; text-overflow: ellipsis; }
+.item .price { font-size: 15px; display: flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0; height: 34px; padding: 0 12px 0 8px; border-radius: 17px; background: #141414; }
 .item .price img { width: 22px; height: 22px; }
-.item.locked { opacity: .55; }
+.item .price svg { width: 16px; height: 16px; flex-shrink: 0; }
+.item .price.buy { color: var(--green); }
+.item .price.cant { color: #ff5d6c; }
+.item .price.unlock { color: var(--gold); font-size: 13px; padding: 0 12px 0 10px; }
+.item .price.use { color: #e6e6ea; padding: 0 14px; background: #2b2b2b; }
+.item .price.on { color: #0e0e0e; background: var(--green); padding: 0 12px 0 9px; font-size: 13px; }
+.item.equipped { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--green) 55%, transparent); }
+.item.locked .name { color: #8a8a8a; }
 .item.armed { outline: 3px solid var(--gold); }
+.item.armed .price { color: #0e0e0e; background: var(--gold); }
+
+/* coin counter in the menus (top right) */
+#menuCoins { position: absolute; z-index: 2; right: calc(12px + env(safe-area-inset-right)); top: calc(12px + env(safe-area-inset-top));
+  height: 38px; padding: 0 15px 0 9px; border-radius: 19px; font-size: 17px; gap: 7px; background: #1d1d1d;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), 0 3px 0 #000; pointer-events: none; }
+#menuCoins img { width: 26px; height: 26px; }
+#menuCoins span { color: var(--gold); font-variant-numeric: tabular-nums; }
+#menu.mapmode #menuCoins { display: none; }
+#menuCoins.up { animation: coinUp .5s cubic-bezier(.2, 1.6, .4, 1); }
+#menuCoins.down { animation: coinDown .4s ease-out; }
+#menuCoins.nope { animation: coinNope .4s ease-out; }
+#menuCoins.nope span { color: #ff5d6c; }
+@keyframes coinUp { 40% { transform: scale(1.18) } }
+@keyframes coinDown { 30% { transform: scale(.9) } }
+@keyframes coinNope { 20% { transform: translateX(-6px) } 40% { transform: translateX(6px) } 60% { transform: translateX(-4px) } 80% { transform: translateX(3px) } }
 
 /* quest rows */
 .qsec { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0; font-size: 15px; }

@@ -204,8 +204,35 @@ function onSideText(px, py) {
 }
 
 // ------------------------------------------------------------------ chips + notes
+let menuCoinsShown = null, menuCoinsRaf = 0;
+function refreshMenuCoins() {
+  const el = $("menuCoins");
+  if (!el) return;
+  const sp = el.querySelector("span");
+  const to = save.coins;
+  if (menuCoinsShown === null || !$("menu").classList.contains("show")) { menuCoinsShown = to; sp.textContent = to.toLocaleString("en-US"); return; }
+  if (to === menuCoinsShown) return;
+  const from = menuCoinsShown, t0 = performance.now(), dur = Math.min(900, 350 + Math.abs(to - from) * 0.4);
+  el.classList.remove("up", "down"); void el.offsetWidth; el.classList.add(to > from ? "up" : "down");
+  cancelAnimationFrame(menuCoinsRaf);
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    menuCoinsShown = Math.round(from + (to - from) * e);
+    sp.textContent = menuCoinsShown.toLocaleString("en-US");
+    if (k < 1) menuCoinsRaf = requestAnimationFrame(step); else menuCoinsShown = to;
+  };
+  menuCoinsRaf = requestAnimationFrame(step);
+}
+function coinChipShake() {
+  const el = $("menuCoins");
+  if (!el) return;
+  el.classList.remove("nope"); void el.offsetWidth; el.classList.add("nope");
+  clearTimeout(coinChipShake.t);
+  coinChipShake.t = setTimeout(() => el.classList.remove("nope"), 450);
+}
 function refreshChips() {
   $("chipCoins").querySelector("span").textContent = save.coins.toLocaleString("en-US");
+  refreshMenuCoins();
   $("chipBest").querySelector("span").textContent = Math.max(save.best.blobs, save.best.empty).toLocaleString("en-US");
   const st = save.streak;
   const today = D.today();
@@ -1125,30 +1152,45 @@ function view(v, keepScroll) {
 // ---- shop rows
 let armed = null;
 function priceOf(it) { return it.coins || 0; }
+const LOCK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 11V8.2a4 4 0 0 1 8 0V11" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><rect x="4.6" y="10.4" width="14.8" height="10.6" rx="3.2" fill="currentColor"/></svg>`;
+const CHECK_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 function shopRow(it) {
   const row = document.createElement("div");
   row.className = "item";
+  const owned = S.has(it, save);
+  const on = save.equip[it.kind] === it.id;
+  // preview, with a padlock badge on everything you don't own yet
+  const pw = document.createElement("div");
+  pw.className = "pvw";
   const pv = document.createElement("canvas");
   pv.width = 184; pv.height = 108;
-  row.appendChild(pv);
+  pw.appendChild(pv);
+  if (!owned) { const lk = document.createElement("i"); lk.className = "lk"; lk.innerHTML = LOCK_SVG; pw.appendChild(lk); }
+  row.appendChild(pw);
   drawItemPreview(pv, it);
   const nm = document.createElement("div");
   nm.className = "name";
   nm.textContent = it.name;
   row.appendChild(nm);
+  // right side: on / use / price / how to unlock
   const pr = document.createElement("div");
   pr.className = "price";
-  const owned = S.has(it, save);
-  const on = save.equip[it.kind] === it.id;
-  if (on) { pr.textContent = "on"; pr.style.color = "var(--green)"; }
-  else if (owned) { pr.textContent = "use"; pr.style.color = "#e6e6ea"; }
-  else if (it.unlock != null) { pr.textContent = "make a " + C.NUMS[it.unlock]; pr.style.color = "var(--grey)"; row.classList.add("locked"); }
-  else {
+  if (on) { pr.innerHTML = CHECK_SVG + "<span>equipped</span>"; pr.classList.add("on"); row.classList.add("equipped"); }
+  else if (owned) { pr.innerHTML = "<span>use</span>"; pr.classList.add("use"); }
+  else if (it.unlock != null) {
+    pr.innerHTML = LOCK_SVG + "<span></span>";
+    pr.querySelector("span").textContent = "make a " + C.NUMS[it.unlock].toLocaleString("en-US");
+    pr.classList.add("unlock");
+    row.classList.add("locked");
+  } else {
     const p = priceOf(it);
+    const can = save.coins >= p;
     pr.innerHTML = `<img src="img/p_coins1.webp" alt=""><span>${armed === it.id ? "tap again" : p.toLocaleString("en-US")}</span>`;
-    pr.style.color = save.coins >= p ? "var(--green)" : "#ff4d5e";
+    pr.classList.add(can ? "buy" : "cant");
+    row.classList.add("forsale");
     if (armed === it.id) row.classList.add("armed");
   }
+  row.appendChild(pr);
   row.addEventListener("click", () => {
     unlockAudio();
     if (on) return;
@@ -1160,7 +1202,7 @@ function shopRow(it) {
     }
     if (it.unlock != null) { sfx("nope"); note("make a " + C.NUMS[it.unlock] + " to unlock this", "var(--gold)"); return; }
     const p = priceOf(it);
-    if (save.coins < p) { sfx("nope"); note("not enough coins  ·  " + p.toLocaleString("en-US") + " needed", "#ff4d5e"); return; }
+    if (save.coins < p) { sfx("nope"); note("not enough coins  ·  " + p.toLocaleString("en-US") + " needed", "#ff4d5e"); coinChipShake(); return; }
     if (armed !== it.id) { armed = it.id; sfx("click"); view(curView, true); setTimeout(() => { if (armed === it.id) { armed = null; if (curView.startsWith("shop_")) view(curView, true); } }, 3000); return; }
     armed = null;
     save.coins -= p;
@@ -1279,7 +1321,7 @@ function questSection(sc, p) {
       if (s.bonus) return;
       s.bonus = true;
       save.coins += Q.BONUS[p];
-      store(true); sfx("buy");
+      store(true); sfx("coin"); sfx("coin", 1.26, 0.8, 0.13);
       const rc = bar.getBoundingClientRect();
       confetti(rc.left + rc.width / 2, rc.top, 24, 360);
       view("quests", true);
@@ -1301,5 +1343,5 @@ document.fonts?.ready?.then(() => R.views.clear());
 boot();
 // test hook (only with ?debug in the address)
 if (location.search.includes("debug")) {
-  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot };
+  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot, view(v) { view(v); } };
 }
