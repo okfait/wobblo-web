@@ -535,7 +535,6 @@ function release(e, cancel) {
     const speed = C.THROW_PER_PX * Math.min(len, C.THROW_MAX_DRAG);
     world.throw(b, Math.cos(ui.aim.ang), Math.sin(ui.aim.ang), speed);
     sfx("throw", 0.85 + 0.35 * Math.min(1, len / C.THROW_MAX_DRAG));
-    sfx("hold", 0.72, 0.9);
     run.throws++;
     if (lvl) { hudKey = ""; if (lvl.d.limitKind === "throws" && throwsLeft() <= 0) lvl.endT = run.t; }
     if (hintStep === 1) { hintStep = 2; hint("same numbers merge!  don't let the blobs push both side bumpers in"); }

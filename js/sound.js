@@ -1,4 +1,5 @@
-// Game sounds: real recorded sound effects (Kenney, CC0 / public domain), played with WebAudio.
+// Game sounds: real recorded sound effects (Freesound + Kenney, all CC0 / public domain), played with WebAudio.
+// See sfx/CREDITS.txt for where each one came from.
 // The Roblox sound ids are licensed for Roblox only and can't be loaded outside it.
 let ctx = null, master = null, wet = null;
 let vol = 1;
@@ -7,8 +8,8 @@ const last = {};
 
 // name: [file, base volume, echo amount]
 const LIST = {
-  merge: ["merge", 0.9, 1], merge2: ["merge2", 0.7, 1], throw: ["throw", 0.45, 0.6], zip: ["zip", 0.35, 0],
-  hold: ["hold", 0.45, 0.3], hover: ["hover", 0.3, 0], click: ["click", 0.6, 0], back: ["back", 0.6, 0],
+  merge: ["merge", 0.62, 1], merge2: ["merge", 0.55, 1], throw: ["throw", 0.5, 0.4], zip: ["zip", 0.28, 0],
+  hold: ["hold", 0.5, 0.2], hover: ["hover", 0.4, 0], click: ["click", 0.55, 0], back: ["back", 0.5, 0],
   press: ["press", 0.8, 0.4], thud: ["thud", 0.8, 0.5], warn: ["warn", 0.35, 0.5], over: ["over", 0.8, 1],
   coin: ["coin", 0.45, 0.3], buy: ["buy", 0.6, 0.6], nope: ["nope", 0.5, 0], star: ["star", 0.7, 1], win: ["win", 0.75, 1],
 };
