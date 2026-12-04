@@ -240,6 +240,8 @@ function startGame(m, n) {
   R.views.clear();
   hudKey = "";
   updateDailyHud();
+  lastBump = [0, 0]; foldT = [-9, -9];
+  sfx("start");
   if (!save.tut) { hintStep = 1; hint("drag anywhere to aim, let go to throw"); }
 }
 
@@ -352,8 +354,8 @@ function handleEvents() {
       if (lvl && lvl.d.lv != null && ev.level >= lvl.d.lv) run.madeAt++;
     }
     if (played < 2) {
-      sfx(ev.level % 3 === 2 ? "merge2" : "merge", Math.max(0.55, 1.4 * Math.pow(0.93, ev.level)) * (0.97 + Math.random() * 0.06), 0.8 + Math.min(0.3, ev.level * 0.03));
-      if (ev.level >= 6) sfx("thud", 1.2 - Math.min(0.4, (ev.level - 6) * 0.08), 0.4 + Math.min(0.5, (ev.level - 6) * 0.1));
+      // pitch only drops a little for big merges: going too low made it sound like a boom
+      sfx(ev.level % 3 === 2 ? "merge2" : "merge", Math.max(0.8, 1.2 * Math.pow(0.97, ev.level)) * (0.98 + Math.random() * 0.04), 0.8 + Math.min(0.2, ev.level * 0.02));
       played++;
     }
     if (ev.level >= 3) {
@@ -472,6 +474,7 @@ function endRunStats() {
 
 // ------------------------------------------------------------------ input
 let pressX = 0, pressY = 0, zipStep = -1, activePointer = null;
+const AIM_NOTES = [0, 2, 4, 7, 9, 12];
 function aimAt(x, y, quiet) {
   const dx = x - pressX, dy = y - pressY;
   const len = Math.sqrt(dx * dx + dy * dy);
@@ -482,8 +485,10 @@ function aimAt(x, y, quiet) {
     if (len < C.THROW_MIN_DRAG) zipStep = -1;
     else {
       const p = Math.min(1, Math.max(0, (len - C.THROW_MIN_DRAG) / (C.THROW_MAX_DRAG - C.THROW_MIN_DRAG)));
-      const st = Math.min(19, Math.floor(p * 20));
-      if (st !== zipStep) { zipStep = st; sfx("zip", 0.7 + 1.1 * (st / 19), 0.75 + 0.25 * p); }
+      // 6 soft rising notes while you pull back (was a fast 20-step "zipper")
+      const st = Math.min(5, Math.floor(p * 6));
+      if (st > zipStep) sfx("aim", 0.85 * Math.pow(2, AIM_NOTES[st] / 12), 0.7 + 0.3 * p);
+      zipStep = st;
     }
   }
   return len;
@@ -534,7 +539,6 @@ function release(e, cancel) {
   if (len > C.THROW_MIN_DRAG) {
     const speed = C.THROW_PER_PX * Math.min(len, C.THROW_MAX_DRAG);
     world.throw(b, Math.cos(ui.aim.ang), Math.sin(ui.aim.ang), speed);
-    sfx("throw", 0.85 + 0.35 * Math.min(1, len / C.THROW_MAX_DRAG));
     run.throws++;
     if (lvl) { hudKey = ""; if (lvl.d.limitKind === "throws" && throwsLeft() <= 0) lvl.endT = run.t; }
     if (hintStep === 1) { hintStep = 2; hint("same numbers merge!  don't let the blobs push both side bumpers in"); }
@@ -571,7 +575,7 @@ document.addEventListener("pointerdown", unlockAudio, { once: false, passive: tr
 const STEP = 1 / 60;
 const menuEl = $("menu");
 let acc = 0, last = performance.now();
-let warnT = 0, lastBump = [0, 0];
+let warnT = 0, lastBump = [0, 0], foldT = [-9, -9];
 const perf = { t: 0, frames: 0 };
 let lowRun = 0;
 function frame(now) {
@@ -592,7 +596,8 @@ function frame(now) {
     // bumper sounds: higher = pressed more
     for (let k = 0; k < 2; k++) {
       const st = Math.floor(world.bumpers[k].d / C.B_MAX * 4);
-      if (st > lastBump[k] && st > 0) sfx("press", 0.8 + st * 0.15, 0.7);
+      // side sensor fold sound: when a sensor starts folding, and again if it gets pushed further
+      if (st > lastBump[k] && st > 0 && run.t - foldT[k] > 0.9) { sfx("fold", 0.95 + st * 0.05, 0.7 + st * 0.1); foldT[k] = run.t; }
       lastBump[k] = st;
     }
     if (mode === "daily" || mode === "level") updateDailyHud();
@@ -962,6 +967,7 @@ function view(v, keepScroll) {
     add(row("show fps", onOff(s.fps), "fps", s.fps ? "var(--green)" : "var(--grey)"));
     add(textLine("performance mode = smoother on slow phones. auto = turns on by itself if the game lags"));
     add(textLine("your progress is saved in this browser on this device"));
+    add(textLine("merge sound: \"soft-blip-E Major\" by newagesoup (freesound, CC BY 4.0). other sounds CC0, list in sfx/CREDITS.txt"));
     add(gap());
     add(mkPill("back", () => view("main")));
   } else if (v === "howto") {

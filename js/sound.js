@@ -1,32 +1,93 @@
-// Game sounds: real recorded sound effects (Freesound + Kenney, all CC0 / public domain), played with WebAudio.
-// See sfx/CREDITS.txt for where each one came from.
+// Game sounds: real recorded sound effects (Freesound + Kenney), played with WebAudio.
+// See sfx/CREDITS.txt for where each one came from (one needs credit: CC BY 4.0).
 // The Roblox sound ids are licensed for Roblox only and can't be loaded outside it.
+//
+// iPhone / Safari notes:
+//  - audio can only start inside a real tap, so we unlock on pointerdown AND touchend/click/keydown
+//    (older iOS ignores pointerdown/touchstart for this) and play a tiny silent sound to wake it up.
+//  - the ring/silent switch mutes web audio by default. navigator.audioSession "playback" (iOS 17+)
+//    or a silent <audio> element (older iOS) makes the game audible with the switch on silent.
+//  - iOS can put the audio "interrupted" (calls, app switch); we resume on the next tap / when visible.
 let ctx = null, master = null, wet = null;
 let vol = 1;
 const bufs = {};
+const raw = {};
 const last = {};
 
 // name: [file, base volume, echo amount]
 const LIST = {
-  merge: ["merge", 0.62, 1], merge2: ["merge", 0.55, 1], throw: ["throw", 0.5, 0.4], zip: ["zip", 0.28, 0],
-  hold: ["hold", 0.5, 0.2], hover: ["hover", 0.4, 0], click: ["click", 0.55, 0], back: ["back", 0.5, 0],
-  press: ["press", 0.8, 0.4], thud: ["thud", 0.8, 0.5], warn: ["warn", 0.35, 0.5], over: ["over", 0.8, 1],
+  merge: ["merge", 0.55, 0.6], merge2: ["merge", 0.5, 0.6], aim: ["aim", 0.32, 0],
+  hold: ["hold", 0.5, 0.2], hover: ["hover", 0.4, 0], click: ["click", 0.5, 0], back: ["back", 0.5, 0],
+  fold: ["fold", 0.42, 0.3], warn: ["warn", 0.35, 0.5], over: ["over", 0.6, 0.6], start: ["start", 0.55, 0.3],
   coin: ["coin", 0.45, 0.3], buy: ["buy", 0.6, 0.6], nope: ["nope", 0.5, 0], star: ["star", 0.7, 1], win: ["win", 0.75, 1],
 };
 
-async function load(name, file) {
+// download the files right away (no audio needed for that), decode once audio is unlocked
+const files = [...new Set(Object.values(LIST).map((d) => d[0]))];
+for (const f of files) {
+  raw[f] = fetch("sfx/" + f + ".mp3").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+}
+async function decode(file) {
   try {
-    const r = await fetch("sfx/" + file + ".mp3");
-    const ab = await r.arrayBuffer();
-    bufs[name] = await new Promise((ok, no) => ctx.decodeAudioData(ab, ok, no));
+    const ab = await raw[file];
+    if (!ab) return;
+    // callback style works on old Safari too; slice so the same bytes can be decoded again if needed
+    const buf = await new Promise((ok, no) => ctx.decodeAudioData(ab.slice(0), ok, no));
+    for (const k in LIST) if (LIST[k][0] === file) bufs[k] = buf;
   } catch (e) { /* missing sound just stays silent */ }
 }
 
+// iOS ring/silent switch: ask for "playback" so sounds play even on silent
+let sessionDone = false, keepAlive = null;
+function audioSession() {
+  if (sessionDone) return;
+  sessionDone = true;
+  try {
+    if (navigator.audioSession) { navigator.audioSession.type = "playback"; return; }
+  } catch (e) { /* */ }
+  // older iOS: a playing (silent) media element switches the page to the playback channel
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!isIOS) return;
+  try {
+    keepAlive = document.createElement("audio");
+    keepAlive.setAttribute("x-webkit-airplay", "deny");
+    keepAlive.setAttribute("playsinline", "");
+    keepAlive.preload = "auto";
+    keepAlive.loop = true;
+    keepAlive.src = silentWav();
+    const p = keepAlive.play();
+    if (p && p.catch) p.catch(() => { sessionDone = false; });
+  } catch (e) { sessionDone = false; }
+}
+function silentWav() {
+  // 0.5s of silence, 8kHz mono 8-bit
+  const n = 4000, b = new Uint8Array(44 + n);
+  const s = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+  const u32 = (o, v) => { b[o] = v & 255; b[o + 1] = (v >> 8) & 255; b[o + 2] = (v >> 16) & 255; b[o + 3] = (v >> 24) & 255; };
+  s(0, "RIFF"); u32(4, 36 + n); s(8, "WAVEfmt "); u32(16, 16); b[20] = 1; b[22] = 1;
+  u32(24, 8000); u32(28, 8000); b[32] = 1; b[34] = 8; s(36, "data"); u32(40, n);
+  b.fill(128, 44);
+  let bin = "";
+  for (let i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+  return "data:audio/wav;base64," + btoa(bin);
+}
+
+function poke() {
+  // a 1-sample silent sound, started inside the tap, fully wakes iOS audio
+  try {
+    const s = ctx.createBufferSource();
+    s.buffer = ctx.createBuffer(1, 1, 22050);
+    s.connect(ctx.destination);
+    s.start(0);
+  } catch (e) { /* */ }
+}
+
 export function unlockAudio() {
+  audioSession();
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC();
+    try { ctx = new AC({ latencyHint: "interactive" }); } catch (e) { ctx = new AC(); }
     master = ctx.createGain();
     master.gain.value = vol;
     master.connect(ctx.destination);
@@ -45,10 +106,22 @@ export function unlockAudio() {
     lp.connect(fb);
     fb.connect(delay);
     lp.connect(master);
-    for (const k in LIST) load(k, LIST[k][0]);
+    for (const f of files) decode(f);
   }
-  if (ctx.state === "suspended") ctx.resume();
+  if (ctx.state !== "running") {
+    poke();
+    try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* */ }
+  }
 }
+
+// every kind of tap counts: iOS only accepts some of them as "the user started audio"
+for (const ev of ["pointerdown", "touchend", "click", "keydown"]) {
+  document.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && ctx && ctx.state !== "running") { try { ctx.resume(); } catch (e) { /* */ } }
+});
+
 export function setVolume(v) {
   vol = v;
   if (master) master.gain.value = v;
@@ -57,6 +130,7 @@ export function setVolume(v) {
 // name, pitch (1 = normal), volume (1 = normal), delay in seconds
 export function sfx(name, pitch = 1, v = 1, delay = 0) {
   if (!ctx || vol <= 0) return;
+  if (ctx.state !== "running") { try { ctx.resume(); } catch (e) { /* */ } }
   if (name === "click" && pitch < 0.8) { name = "back"; pitch = 1; }
   const def = LIST[name], buf = bufs[name];
   if (!def || !buf) return;

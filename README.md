@@ -7,4 +7,4 @@ Browser port of the Roblox game Wobblo (v1.8). Plays on phones and PCs, no insta
 Play: open `index.html` through any web server (GitHub Pages serves it as-is, no build step).
 
 
-Sounds: Kenney (kenney.nl), CC0. Level limits in `js/levels_tuned.js` come from a bot playing each level a few times.
+Sounds: Freesound + Kenney. Merge sound "soft-blip-E Major" by newagesoup (CC BY 4.0, https://freesound.org/s/339343/), the rest CC0. Full list in `sfx/CREDITS.txt`. Level limits in `js/levels_tuned.js` come from a bot playing each level a few times.

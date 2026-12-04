@@ -1,13 +1,18 @@
-All sounds are CC0 1.0 / public domain. No credit required, given anyway.
-Trimmed, faded, level-matched and re-encoded for Wobblo.
+Sound credits for Wobblo (web). Trimmed, faded, level-matched and re-encoded for the game.
 
-From Freesound (freesound.org), CC0:
-  hover.mp3  - "Bubble_4" by BenParamoreAudio            https://freesound.org/s/868712/
-  click.mp3  - "GASP_UI_Pop_1.wav" by Rob_Marion          https://freesound.org/s/541993/
+NEEDS CREDIT (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/):
+  merge.mp3  - "soft-blip-E Major.wav" by newagesoup      https://freesound.org/s/339343/   (trimmed)
+
+CC0 1.0 / public domain (no credit required, given anyway):
+From Freesound (freesound.org):
+  fold.mp3   - "Alarm" by BloodPixelHero                  https://freesound.org/s/661948/   (0:00-0:01.5)
+  start.mp3  - "Startup sound computer" by xkeril         https://freesound.org/s/827123/   (shortened)
+  over.mp3   - "New Skill 02.wav" by LilMati              https://freesound.org/s/523754/
+  click.mp3  - "UI Click Soft Tap" by Qvantor             https://freesound.org/s/878237/
+  aim.mp3    - "Cartoon Pop" by Qvantor                   https://freesound.org/s/882262/   (played as rising notes)
+  hover.mp3  - "Bubble_4" by BenParamoreAudio             https://freesound.org/s/868712/
   back.mp3   - "Simple or Cute UI Cancel sound" by Feraly_ https://freesound.org/s/836449/
-  zip.mp3    - "Quick Water Droplet" by qubodup           https://freesound.org/s/792931/
   hold.mp3   - "Bubble_Pop" by arttim                     https://freesound.org/s/733264/
-  throw.mp3  - "Throwing / Whip Effect" by denao270       https://freesound.org/s/346373/
 
-From Kenney (www.kenney.nl), CC0:
-  merge.mp3 (was the old throw sound), press, thud, warn, over, coin, buy, nope, star, win
+From Kenney (www.kenney.nl):
+  warn, coin, buy, nope, star, win
