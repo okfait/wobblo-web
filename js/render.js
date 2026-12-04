@@ -1,0 +1,785 @@
+// Draws the Wobblo world on a canvas (ported from the Roblox Renderer: same cup, same blob look,
+// skins, merge effects + the glass shockwave). Everything is drawn in game units.
+import { C } from "./config.js";
+
+const CW = C.CW, CH = C.CH, BEAD = C.BEAD;
+const WL = C.WL, WR = C.WR, WT = C.WT, WB = C.WB;
+const { sqrt, atan2, min, max, abs, floor, cos, sin, PI, random } = Math;
+const BUMP_COL = "#5e5e70";
+const GOLD = "#ffcf40", GOLD_EDGE = "#c98500";
+const RAINBOW = ["#ff5d8f", "#ffd23f", "#3ec5ff", "#2ef0a0", "#9b6bff", "#ff9a3c", "#ff3b4e"];
+export const FONT = "'Montserrat', 'Arial Rounded MT Bold', system-ui, sans-serif";
+
+// ---------------- colour helpers
+const rgbCache = new Map();
+export function hexRgb(h) {
+  let v = rgbCache.get(h);
+  if (!v) {
+    const n = parseInt(h.slice(1), 16);
+    v = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    rgbCache.set(h, v);
+  }
+  return v;
+}
+export function lerpHex(a, b, t) {
+  const A = hexRgb(a), B = hexRgb(b);
+  return "rgb(" + floor(A[0] + (B[0] - A[0]) * t) + "," + floor(A[1] + (B[1] - A[1]) * t) + "," + floor(A[2] + (B[2] - A[2]) * t) + ")";
+}
+function lerpRgbStr(a, b, t) { return lerpHex(a, b, t); }
+function toHex(c) {
+  if (c[0] === "#") return c;
+  const m = c.match(/\d+/g).map(Number);
+  return "#" + m.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+const SPOTS = [[0.05, 0.68, 0.26], [0.3, 0.7, 0.2], [0.55, 0.7, 0.18], [0.8, 0.66, 0.15]];
+const STARS = [[0.0, 0.5, 0.09], [0.17, 0.7, 0.07], [0.33, 0.35, 0.08], [0.5, 0.65, 0.1], [0.68, 0.45, 0.07], [0.85, 0.72, 0.08], [0.92, 0.15, 0.07]];
+const FACETS = [0.1, 0.43, 0.76];
+
+// glass shockwave sizes per level: R, dur, amp, wid, fk
+const WAVES = [];
+for (let L = 1; L <= C.MAXL; L++) WAVES[L] = [C.RAD[L] * (1.6 + 0.33 * L), 0.2 + 0.0065 * L * L, 3 + 1.5 * L, 12 + 4 * L, 0.7 + 0.06 * L];
+
+// round rect with different corner sizes (soft tray)
+function trayPath(g, x, y, w, h, rB, rT) {
+  g.beginPath();
+  g.moveTo(x + rT, y);
+  g.lineTo(x + w - rT, y);
+  g.arcTo(x + w, y, x + w, y + rT, rT);
+  g.lineTo(x + w, y + h - rB);
+  g.arcTo(x + w, y + h, x + w - rB, y + h, rB);
+  g.lineTo(x + rB, y + h);
+  g.arcTo(x, y + h, x, y + h - rB, rB);
+  g.lineTo(x, y + rT);
+  g.arcTo(x, y, x + rT, y, rT);
+  g.closePath();
+}
+function pill(g, x, y, w, h) {
+  const r = min(w, h) / 2;
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+const labelCache = new Map();
+
+export class Renderer {
+  constructor(canvas) {
+    this.cv = canvas;
+    this.g = canvas.getContext("2d");
+    this.views = new Map();
+    this.particles = [];
+    this.floaters = [];
+    this.waves = [];
+    this.palette = C.COLORS;
+    this.skin = {};
+    this.cup = { page: "#171717", plate: "#2c2c35", inside: "#000000", rim: "#1c1c24" };
+    this.fxStyle = "classic";
+    this.lite = false;
+    this.fxOff = false;
+    this.railV = [0, 0];
+    this.scale = 1;
+    this.ox = 0; this.oy = 0;
+    this.jolt = { x: 0, y: 0 };
+    this.cupImg = null;
+  }
+
+  setLook(look) {
+    if (look.colors && look.colors.palette) this.palette = look.colors.palette;
+    if (look.skin) this.skin = look.skin;
+    if (look.fx && look.fx.fx) this.fxStyle = look.fx.fx;
+    if (look.cup) {
+      this.cup = look.cup;
+      if (look.cup.art === "blackhole" && !this.cupImg) {
+        this.cupImg = new Image();
+        this.cupImg.src = "img/cup_blackhole.jpg";
+      }
+    }
+    this.views.clear();
+  }
+
+  // where the cup sits on screen (css px), set by the game on resize
+  layout(x, y, s) { this.ox = x; this.oy = y; this.scale = s; }
+
+  toArena(px, py) { return [(px - this.ox) / this.scale, (py - this.oy) / this.scale]; }
+
+  // ------------------------------------------------------------ frame
+  render(world, ui, dpr, dt) {
+    const g = this.g;
+    const W = this.cv.width, H = this.cv.height;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = this.cup.page || "#171717";
+    g.fillRect(0, 0, W, H);
+    if (ui.drawSides) ui.drawSides(g, dpr);
+    const s = this.scale * dpr;
+    g.setTransform(s, 0, 0, s, (this.ox + this.jolt.x * this.scale) * dpr, (this.oy + this.jolt.y * this.scale) * dpr);
+    this.drawCup(world, ui);
+    if (world) {
+      g.save();
+      g.beginPath();
+      g.rect(-200, -60, CW + 400, CH + 400);
+      g.clip();
+      this.drawBlobs(world, ui, dt);
+      g.restore();
+      this.drawDots(world, ui);
+      if (ui.sel && ui.dragging) this.drawAim(ui.sel, ui.aim);
+    }
+    this.stepFx(dt);
+    this.drawWaves();
+    this.drawFx();
+    if (ui.drawPlate) ui.drawPlate(g);
+  }
+
+  drawCup(world, ui) {
+    const g = this.g, cup = this.cup;
+    const R = C.CORNER_R;
+    trayPath(g, 0, 0, CW, CH, R + 34, 16);
+    g.fillStyle = cup.plate; g.fill();
+    trayPath(g, WL - 4, WT - 4, WR - WL + 8, WB - WT + 8, R + 4, 0);
+    g.fillStyle = cup.rim; g.fill();
+    trayPath(g, WL, WT, WR - WL, WB - WT, R, 0);
+    g.fillStyle = cup.inside; g.fill();
+    if (cup.art === "blackhole" && this.cupImg && this.cupImg.complete) {
+      g.save();
+      trayPath(g, WL, WT, WR - WL, WB - WT, R, 0);
+      g.clip();
+      g.globalAlpha = 0.9;
+      g.drawImage(this.cupImg, WL, WT, WR - WL, WB - WT);
+      g.restore();
+    }
+    // the row's track
+    pill(g, WL + 4, C.BAR_Y - C.HH - 7, WR - WL - 8, 2 * C.HH + 14);
+    g.fillStyle = cup.track || cup.rim; g.fill();
+    if (!world) return;
+    // side gauges
+    for (let k = 0; k < 2; k++) {
+      const cx = k === 0 ? 11 : CW - 11;
+      const o = world.bumpers[k];
+      const hot = min(1, o.d / C.B_MAX);
+      pill(g, cx - 4.5, C.PORT_Y - 57, 9, 114);
+      g.fillStyle = "#1b1b1b"; g.fill();
+      const h = 8 + hot * 84;
+      pill(g, cx - 3, C.PORT_Y - h / 2, 6, h);
+      g.fillStyle = o.d > 0.5 ? "#e41c40" : "#6a6a6a"; g.fill();
+    }
+    // top rails: free room each side of the row
+    for (let k = 0; k < 2; k++) {
+      const x0 = k === 0 ? WL : WL + 302;
+      const w = k === 0 ? 179 : WR - WL - 302;
+      pill(g, x0, 8, w, 8);
+      g.fillStyle = "#242424"; g.fill();
+      const gap = world.gap ? world.gap[k] : 0;
+      const target = max(0, min(1, gap / C.GAPFULL));
+      this.railV[k] += (target - this.railV[k]) * 0.3;
+      const r = this.railV[k];
+      const ww = max(8, w * r);
+      pill(g, k === 0 ? WL : WR - ww, 8, ww, 8);
+      g.fillStyle = r > 0.97 ? "#e6e6e6" : "#8a8a8a"; g.fill();
+    }
+    // bumpers (pads), clipped to the inside
+    g.save();
+    g.beginPath(); g.rect(WL, WT, WR - WL, WB - WT); g.clip();
+    for (let k = 0; k < 2; k++) {
+      const o = world.bumpers[k];
+      const hot = min(1, o.d / C.B_MAX);
+      const bx = world.bumperX(k);
+      pill(g, bx - C.BR, C.PORT_Y - C.BR - C.BUMP_H, 2 * C.BR, 2 * (C.BR + C.BUMP_H));
+      g.fillStyle = lerpHex(BUMP_COL, "#e2544a", hot); g.fill();
+      g.lineWidth = 7; g.strokeStyle = "#3a3a46"; g.stroke();
+    }
+    g.restore();
+    // spawn lights
+    for (let k = 0; k < 2; k++) {
+      const a = min(1, world.slot[k] * 1.6);
+      if (a > 0.01) {
+        pill(g, k === 0 ? WL + 1 : WR - 6, C.BAR_Y - 22, 5, 44);
+        g.fillStyle = "rgba(255,255,255," + a + ")"; g.fill();
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ blobs
+  makeView(b) {
+    const col = this.palette[b.level] || C.COLORS[b.level];
+    let sk = this.skin;
+    if (this.lite) sk = { outline: sk.outline, see: sk.see, eyes: sk.eyes, label: sk.label };
+    const edge = sk.outline || "#000000";
+    const fillCol = sk.see ? toHex(lerpHex(col, "#000000", sk.see)) : col;
+    const baseOw = BEAD + (sk.outline ? C.OUTLINE_SKIN : C.OUTLINE);
+    return { col, fillCol, edge, sk, baseOw, la: null, pa: null };
+  }
+
+  drawBlobs(world, ui, dt) {
+    const g = this.g;
+    const settle = Math.exp(-dt * 2.6);
+    const warpOn = this.waves.length > 0 && !this.lite;
+    const list = world.blobs.slice().sort((a, b) => this.zOf(a) - this.zOf(b));
+    const seen = new Set();
+    for (const b of list) {
+      seen.add(b.id);
+      let v = this.views.get(b.id);
+      if (!v) { v = this.makeView(b); this.views.set(b.id, v); }
+      // number angle: follows the spin, then settles back to straight
+      const pa = v.pa == null ? b.ang : v.pa;
+      let da = ((b.ang - pa + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI;
+      if (abs(da) < 0.004 * dt * 60) da = 0;
+      v.pa = b.ang;
+      let la = ((v.la == null ? b.ang : v.la) + da) * settle;
+      la = ((la + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI;
+      if (abs(la) < 0.004) la = 0;
+      v.la = la;
+      const isSel = b === ui.sel || (b.sel && b.onBar) || (b === ui.hov && b.onBar);
+      this.drawBlob(g, b, v, isSel, warpOn);
+    }
+    for (const id of this.views.keys()) if (!seen.has(id)) this.views.delete(id);
+  }
+
+  zOf(b) { return (b.onBar ? 200 : (b.fresh > 0 ? 400 : 0)) + b.level; }
+
+  drawBlob(g, b, v, isSel, warpOn, still) {
+    const n = b.n;
+    let x = b.x, y = b.y, cx = b.cx, cy = b.cy;
+    if (warpOn) {
+      let near = false;
+      const rr = (b.rr || 60) + 4;
+      for (const w of this.waves) {
+        if (w.s > 0.05) {
+          const dx = b.cx - w.x, dy = b.cy - w.y;
+          if (abs(sqrt(dx * dx + dy * dy) - w.r) < w.wid * 2.6 + rr) { near = true; break; }
+        }
+      }
+      if (near) {
+        const wx = new Float64Array(n), wy = new Float64Array(n);
+        for (let i = 0; i < n; i++) { const p = this.warpPt(x[i], y[i]); wx[i] = p[0]; wy[i] = p[1]; }
+        x = wx; y = wy;
+        [cx, cy] = this.warpPt(cx, cy);
+      }
+    }
+    const sk = v.sk;
+    let maxR = 0;
+    for (let i = 0; i < n; i++) {
+      const dx = x[i] - cx, dy = y[i] - cy;
+      const d = dx * dx + dy * dy;
+      if (d > maxR) maxR = d;
+    }
+    maxR = sqrt(maxR);
+    // merge flash: mixed with white, fading back
+    let col = v.col, fillCol = v.fillCol;
+    if (b.flash > 0) {
+      const w = 1 - Math.pow(1 - b.flash / b.flashMax, 1.7);
+      col = lerpHex(v.col, "#ffffff", w * 0.85);
+      fillCol = lerpHex(v.fillCol, "#ffffff", w * 0.85);
+    }
+    const ow = isSel ? BEAD + 4 : v.baseOw;
+    const edge = isSel ? "#ffffff" : v.edge;
+    const ring = () => {
+      g.beginPath();
+      g.moveTo(x[0], y[0]);
+      for (let i = 1; i < n; i++) g.lineTo(x[i], y[i]);
+      g.closePath();
+    };
+    g.lineJoin = "round";
+    g.lineCap = "round";
+    ring();
+    if (sk.glow) {
+      g.lineWidth = 2 * ow + (sk.glowW || 7);
+      g.strokeStyle = sk.glow === true ? lerpHex(v.col, "#000000", 0.35) : sk.glow === "own" ? v.col : sk.glow;
+      g.stroke();
+    }
+    g.lineWidth = 2 * ow;
+    g.strokeStyle = edge;
+    g.stroke();
+    // inside
+    if (sk.grad && b.flash <= 0) {
+      const [to, amt] = sk.grad;
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, max(1, maxR));
+      gr.addColorStop(0, lerpHex(v.fillCol, to, amt));
+      gr.addColorStop(0.45, lerpHex(v.fillCol, to, amt * 0.55));
+      gr.addColorStop(1, v.fillCol);
+      g.fillStyle = gr;
+    } else g.fillStyle = fillCol;
+    g.fill();
+    // skin
+    g.lineWidth = 2 * BEAD;
+    g.strokeStyle = col;
+    g.stroke();
+    if (sk.see) {
+      // see-through: a dark line just inside leaves only a thin coloured ring
+      const off = C.SEE_RING;
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const dx = x[i] - cx, dy = y[i] - cy;
+        const d = sqrt(dx * dx + dy * dy);
+        const k = d > off ? (d - off) / d : 0;
+        if (i === 0) g.moveTo(cx + dx * k, cy + dy * k); else g.lineTo(cx + dx * k, cy + dy * k);
+      }
+      g.closePath();
+      g.strokeStyle = sk.grad ? lerpHex(v.fillCol, sk.grad[0], sk.grad[1] * 0.1) : fillCol;
+      g.stroke();
+    }
+    const along = (d, i) => [cx + (x[i] - cx) * d, cy + (y[i] - cy) * d];
+    if (sk.ring2) {
+      g.beginPath();
+      for (let i = 0; i < n; i += 2) {
+        const [px, py] = along(0.74, i);
+        if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.lineWidth = 1.6;
+      g.strokeStyle = sk.ring2 === true ? v.col : sk.ring2;
+      g.stroke();
+    }
+    if (sk.spots) {
+      g.fillStyle = typeof sk.spots === "string" ? sk.spots : lerpHex(v.col, "#000000", 0.38);
+      for (const s of SPOTS) {
+        const [px, py] = along(s[1], floor(s[0] * n) % n);
+        g.beginPath(); g.arc(px, py, s[2] * maxR / 2, 0, 2 * PI); g.fill();
+      }
+    }
+    if (sk.stars) {
+      STARS.forEach((s, k) => {
+        const [px, py] = along(s[1], floor(s[0] * n) % n);
+        const sz = max(3, s[2] * maxR) / 2;
+        g.fillStyle = (k + 1) % 3 === 0 ? "#ffe27a" : "#ffffff";
+        g.beginPath(); g.moveTo(px, py - sz); g.lineTo(px + sz, py); g.lineTo(px, py + sz); g.lineTo(px - sz, py); g.closePath(); g.fill();
+      });
+    }
+    if (sk.facets) {
+      g.lineWidth = 1.6;
+      g.strokeStyle = lerpHex(v.col, "#ffffff", 0.55);
+      g.beginPath();
+      for (const a of FACETS) {
+        const [px, py] = along(0.78, floor(a * n) % n);
+        g.moveTo(cx, cy); g.lineTo(px, py);
+      }
+      g.stroke();
+    }
+    if (sk.shine) {
+      const pts = [];
+      let best = 0, bd = 1e9;
+      for (let i = 0; i < n; i++) {
+        const a = atan2(y[i] - cy, x[i] - cx);
+        if (a > -2.55 && a < -1.75) pts.push([a, i]);
+        const d = abs(a + 1.2);
+        if (d < bd) { bd = d; best = i; }
+      }
+      pts.sort((p, q) => p[0] - q[0]);
+      if (pts.length >= 2) {
+        g.beginPath();
+        pts.forEach((p, k) => { const [px, py] = along(0.7, p[1]); if (k === 0) g.moveTo(px, py); else g.lineTo(px, py); });
+        g.lineWidth = max(1, 0.13 * maxR);
+        g.strokeStyle = "#ffffff";
+        g.stroke();
+      }
+      const [px, py] = along(0.62, best);
+      g.fillStyle = "#ffffff";
+      g.beginPath(); g.arc(px, py, 0.055 * maxR, 0, 2 * PI); g.fill();
+    }
+    // number (+ eyes): turns with the blob, slowly pulled back to straight
+    const la = b.onBar ? 0 : (v.la == null ? b.ang : v.la);
+    const dim = !isSel && (b.onBar || b.fresh > 0) && !still;
+    const lblCol = sk.label || (sk.see ? "#ffffff" : "#000000");
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(la);
+    if (sk.eyes) {
+      const r = b.rr;
+      const up = b.onBar ? 11 : min(r * 0.5, 13 + r * 0.18);
+      const side = b.onBar ? 9 : min(r * 0.32, 7 + r * 0.12);
+      const es = b.onBar ? 4.5 : min(8, 4 + r * 0.05);
+      g.fillStyle = sk.see ? "#ffffff" : "#000000";
+      for (const sx of [-side, side]) { g.beginPath(); g.ellipse(sx, -up, es / 2, es * 0.625, 0, 0, 2 * PI); g.fill(); }
+    }
+    const txt = String(C.NUMS[b.level]);
+    const len = txt.length;
+    const bw = min(2 * C.RAD[b.level] * 0.9, 16 * len + 6);
+    const bh = len >= 4 ? 20 : len === 3 ? 22 : 25;
+    const fs = this.fitFont(txt, bw, bh);
+    g.globalAlpha = dim ? 0.38 : 1;
+    g.fillStyle = lblCol;
+    g.font = "900 " + fs + "px " + FONT;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(txt, 0, fs * 0.06);
+    g.restore();
+  }
+
+  fitFont(txt, bw, bh) {
+    const key = txt + "|" + bw.toFixed(1) + "|" + bh;
+    let fs = labelCache.get(key);
+    if (fs) return fs;
+    const g = this.g;
+    g.save();
+    g.font = "900 100px " + FONT;
+    const w = g.measureText(txt).width / 100;
+    g.restore();
+    fs = min(bh * 0.92, bw / max(0.01, w));
+    if (document.fonts && document.fonts.status === "loaded") labelCache.set(key, fs);
+    return fs;
+  }
+
+  drawDots(world, ui) {
+    const g = this.g;
+    for (const b of world.blobs) {
+      if (b.onBar && abs(b.cy - C.BAR_Y) <= C.HH + 20) {
+        const on = b === ui.sel || b.sel;
+        const s = on ? 12 : 7.2;
+        g.fillStyle = on ? "#ffffff" : "#8d8d8d";
+        g.beginPath(); g.arc(b.cx, WT + 4, s / 2, 0, 2 * PI); g.fill();
+      }
+    }
+  }
+
+  drawAim(b, aim) {
+    const g = this.g;
+    const full = aim.len >= 36;
+    g.fillStyle = "rgba(255,255,255,0.34)";
+    g.beginPath(); g.arc(aim.px, aim.py, 15, 0, 2 * PI); g.fill();
+    g.fillStyle = "#ffffff";
+    g.beginPath(); g.arc(aim.px, aim.py, 4, 0, 2 * PI); g.fill();
+    if (!full) return;
+    const dx = cos(aim.ang), dy = sin(aim.ang);
+    const x0 = b.cx + dx * 14, y0 = b.cy + dy * 14;
+    const tip = max(20, min(180, aim.len - 18));
+    const x1 = b.cx + dx * tip, y1 = b.cy + dy * tip;
+    const arm = min(42, 22 + aim.len * 0.09);
+    g.strokeStyle = "#ffffff";
+    g.lineWidth = 5;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(x0, y0); g.lineTo(x1, y1);
+    const back = aim.ang + PI;
+    for (const sp of [-0.46, 0.46]) { g.moveTo(x1, y1); g.lineTo(x1 + cos(back + sp) * arm, y1 + sin(back + sp) * arm); }
+    g.stroke();
+    g.fillStyle = "rgba(255,255,255,0.88)";
+    g.beginPath(); g.arc(b.cx, b.cy, 15, 0, 2 * PI); g.fill();
+    g.fillStyle = "#6b6b6b";
+    const t = String(C.NUMS[b.level]);
+    g.font = "900 " + this.fitFont(t, 24, 18) + "px " + FONT;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(t, b.cx, b.cy + 1);
+  }
+
+  // ------------------------------------------------------------ merge effects (looks only)
+  addP(o) {
+    if (this.halfFx && !o.s0 && !o.ring && random() < 0.5) return;
+    o.life = o.life == null ? 1 : o.life;
+    o.decay = o.decay || 2.1;
+    o.rot = o.rot || 0;
+    this.particles.push(o);
+  }
+
+  burst(x, y, level, pts) {
+    const L = min(level, C.MAXL);
+    const col = this.palette[L] || C.COLORS[L];
+    if (!this.fxOff) {
+      this.halfFx = this.lite;
+      (STYLES[this.fxStyle] || STYLES.classic).call(this, x, y, L, col);
+      if (this.fxStyle === "glasswave" && L >= 1) this.wave(x, y, L);
+      this.halfFx = false;
+    }
+    if (pts) this.floaters.push({ x, y, t: 1, txt: "+" + pts, col: this.fxStyle === "gold" ? GOLD : "#ffffff" });
+  }
+
+  stepFx(dt) {
+    for (const w of this.waves) w.age += dt;
+    this.waves = this.waves.filter((w) => w.age < w.dur);
+    for (const w of this.waves) {
+      const p = w.age / w.dur;
+      w.r = 6 + (w.R - 6) * (1 - Math.pow(1 - p, 2.4));
+      w.s = w.amp * Math.pow(1 - p, 1.4) * min(1, w.age / 0.06);
+      w.p = p;
+    }
+    const keep = [];
+    for (const p of this.particles) {
+      if (p.wait) { p.wait -= dt; if (p.wait > 0) { keep.push(p); continue; } p.wait = 0; }
+      if (p.pull) {
+        const dx = p.ox - p.x, dy = p.oy - p.y;
+        const d = sqrt(dx * dx + dy * dy);
+        if (d < 6) p.life = 0;
+        else { p.vx += dx / d * p.pull * dt; p.vy += dy / d * p.pull * dt; }
+      }
+      p.vy += (p.g || 0) * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.drag !== false) { const k = Math.pow(0.93, dt * 60); p.vx *= k; p.vy *= k; }
+      if (p.spin) p.rot += p.spin * dt * PI / 180;
+      p.life -= p.decay * dt;
+      if (p.life > 0) keep.push(p);
+    }
+    this.particles = keep;
+    for (const f of this.floaters) { f.y -= 48 * dt; f.t -= 1.2 * dt; }
+    this.floaters = this.floaters.filter((f) => f.t > 0);
+  }
+
+  drawFx() {
+    const g = this.g;
+    for (const p of this.particles) {
+      if (p.wait > 0) continue;
+      const a = max(0, min(1, p.life));
+      const s = p.s0 ? max(0, p.s0 * (1 + (1 - p.life) * p.grow)) : p.s;
+      g.save();
+      g.globalAlpha = p.ring ? a : a;
+      g.translate(p.x, p.y);
+      if (p.rot) g.rotate(p.rot);
+      if (p.type === "text") {
+        g.font = "900 " + s + "px " + FONT;
+        g.textAlign = "center"; g.textBaseline = "middle";
+        if (p.st) { g.lineWidth = p.st; g.strokeStyle = "#000"; g.strokeText(p.txt, 0, 0); }
+        g.fillStyle = p.col; g.fillText(p.txt, 0, 0);
+      } else if (p.type === "bar") {
+        g.strokeStyle = p.col; g.lineWidth = p.w; g.lineCap = "round";
+        g.beginPath(); g.moveTo(p.x0 - p.x, p.y0 - p.y); g.lineTo(p.x1 - p.x, p.y1 - p.y); g.stroke();
+      } else if (p.type === "crack") {
+        g.fillStyle = p.col; g.rotate(p.ang); g.fillRect(0, -1.25, p.len, 2.5);
+      } else if (p.ring) {
+        g.strokeStyle = p.stc || p.col; g.lineWidth = p.st || 2;
+        if (p.fillA) { g.globalAlpha = a * p.fillA; g.fillStyle = p.col; g.beginPath(); g.arc(0, 0, s / 2, 0, 2 * PI); g.fill(); g.globalAlpha = a; }
+        g.beginPath(); g.arc(0, 0, max(0.1, s / 2), 0, 2 * PI); g.stroke();
+      } else {
+        g.fillStyle = p.col;
+        if (p.square) { g.fillRect(-s / 2, -s / 2, s, s); if (p.st) { g.lineWidth = p.st; g.strokeStyle = p.stc || "#000"; g.strokeRect(-s / 2, -s / 2, s, s); } }
+        else if (p.rect) { g.fillRect(-p.rw / 2, -p.rh / 2, p.rw, p.rh); }
+        else {
+          g.beginPath(); g.arc(0, 0, s / 2, 0, 2 * PI); g.fill();
+          if (p.st) { g.lineWidth = p.st; g.strokeStyle = p.stc || "#000"; g.stroke(); }
+        }
+      }
+      g.restore();
+    }
+    for (const f of this.floaters) {
+      const a = 1 - min(1, f.t * 1.4);
+      g.globalAlpha = 1 - a;
+      g.font = "900 24px " + FONT;
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.lineWidth = 3; g.strokeStyle = "#000"; g.lineJoin = "round";
+      g.strokeText(f.txt, f.x, f.y);
+      g.fillStyle = f.col; g.fillText(f.txt, f.x, f.y);
+      g.globalAlpha = 1;
+    }
+  }
+
+  // ------------------------------------------------------------ glass shockwave
+  warpPt(px, py) {
+    let ox = 0, oy = 0;
+    for (const w of this.waves) {
+      const s = w.s;
+      if (s > 0.05) {
+        const dx = px - w.x, dy = py - w.y;
+        const d = sqrt(dx * dx + dy * dy);
+        if (d > 0.5) {
+          const u = (d - w.r) / w.wid;
+          if (u > -2.6 && u < 2.6) {
+            const gg = Math.exp(-u * u);
+            const push = s * gg * (0.55 - 0.95 * u);
+            const tw = s * gg * 0.5 * w.spin;
+            const nx = dx / d, ny = dy / d;
+            ox += nx * push - ny * tw;
+            oy += ny * push + nx * tw;
+          }
+        }
+      }
+    }
+    return [px + ox, py + oy];
+  }
+
+  wave(x, y, level) {
+    const L = min(level, C.MAXL);
+    const cfg = WAVES[L];
+    if (this.waves.length >= 4) {
+      let lo = 0;
+      this.waves.forEach((o, i) => { if (o.L < this.waves[lo].L) lo = i; });
+      if (this.waves[lo].L > L) return;
+      this.waves.splice(lo, 1);
+    }
+    const col = this.palette[L] || C.COLORS[L];
+    const w = { x, y, L, age: 0, r: 0, s: 0, p: 0, R: cfg[0], dur: cfg[1], amp: cfg[2], wid: cfg[3], fk: cfg[4], spin: random() < 0.5 ? 1 : -1, col, arcs: [] };
+    const nA = L >= 11 ? 4 : L >= 6 ? 3 : L >= 3 ? 2 : 0;
+    for (let i = 1; i <= nA; i++) w.arcs.push({ col: i % 2 === 0 ? lerpHex(col, "#ffffff", 0.55) : "#ffffff", a0: i / nA * PI * 2 + random() * 0.6, span: 1.1 + random() * 0.9, rk: 0.8 + random() * 0.28, th: (3 + random() * 4) * min(1, 0.4 + L / 15) });
+    const sp = w.R / w.dur * 1.15;
+    const cnt = L >= 9 ? 8 + (L - 8) * 3 : 2 + floor(L / 2);
+    for (let i = 1; i <= cnt; i++) {
+      const a = random() * PI * 2, vv = sp * (0.55 + random() * 0.6);
+      this.addP({ s: 3 + random() * 4, col: i % 3 === 0 ? "#7fe8ff" : i % 3 === 1 ? "#ffffff" : "#ff8fd8", x, y, vx: cos(a) * vv, vy: sin(a) * vv, decay: 1.25 / w.dur });
+    }
+    w.flash = L >= 11;
+    this.waves.push(w);
+  }
+
+  drawWaves() {
+    const g = this.g;
+    for (const w of this.waves) {
+      const p = w.p, r = w.r;
+      const fade = Math.pow(p, w.fk);
+      g.save();
+      if (w.flash) {
+        g.globalAlpha = max(0, 0.25 - w.age * 2.2 * 0.25);
+        g.fillStyle = "#fff"; g.fillRect(-100, -100, CW + 200, CH + 200);
+      }
+      g.globalAlpha = 0.055 * (1 - fade);
+      g.fillStyle = "#eaf6ff";
+      g.beginPath(); g.arc(w.x, w.y, r, 0, 2 * PI); g.fill();
+      const ringAt = (rad, th, a, c) => {
+        g.globalAlpha = max(0, a); g.strokeStyle = c; g.lineWidth = th;
+        g.beginPath(); g.arc(w.x, w.y, max(1, rad), 0, 2 * PI); g.stroke();
+      };
+      const bt = w.wid * 0.8;
+      ringAt(r - bt * 0.15, bt, (1 - (0.45 + 0.55 * fade)) * 0.9, "#ffffff");
+      ringAt(max(2, r - bt * 0.62), 1.4, 1 - (0.4 + 0.6 * fade), "#ffffff");
+      const off = 3 + w.s * 0.35;
+      ringAt(max(2, r - off), 2, 1 - (0.35 + 0.65 * fade), "#7fe8ff");
+      ringAt(r + off, 2, 1 - (0.35 + 0.65 * fade), "#ff8fd8");
+      ringAt(r, 2.4, 1 - (0.05 + 0.95 * fade), "#ffffff");
+      g.globalAlpha = 1;
+      for (const a of w.arcs) {
+        const rr = r * a.rk;
+        const ang = a.a0 + w.spin * (w.age * 2.6 + p * 1.5);
+        const span = a.span * (0.6 + 0.4 * p) * (1 - 0.7 * fade);
+        g.strokeStyle = a.col; g.lineWidth = max(0, a.th * (1 - fade)); g.lineCap = "round";
+        g.beginPath();
+        for (let k = 0; k <= 13; k++) {
+          const t = ang + span * k / 13 * w.spin;
+          const px = w.x + cos(t) * rr, py = w.y + sin(t) * rr;
+          if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
+        }
+        g.stroke();
+      }
+      g.restore();
+    }
+  }
+}
+
+// ---------------- merge effect styles (same numbers as the Roblox ones)
+const STYLES = {
+  classic(x, y, L, col) {
+    for (let i = 0; i < 8 + min(12, L); i++) {
+      const a = random() * PI * 2, sp = (1 + random() * 3.5) * 60;
+      this.addP({ s: 5 + random() * 7, col, st: 2, x, y, vx: cos(a) * sp, vy: sin(a) * sp });
+    }
+  },
+  rings(x, y, L, col) {
+    const r = C.RAD[L] || 30;
+    for (let k = 1; k <= 2; k++) this.addP({ ring: true, col: k === 1 ? col : "#fff", st: k === 1 ? 6 : 3, x, y, vx: 0, vy: 0, s0: r * 2, grow: 1.6 + k * 0.5, decay: 1.7 + k * 0.3 });
+    for (let i = 0; i < 6; i++) { const a = random() * PI * 2; this.addP({ s: 5, col, st: 1.5, x, y, vx: cos(a) * 160, vy: sin(a) * 160 }); }
+  },
+  sparkle(x, y, L, col) {
+    for (let i = 1; i <= 10 + min(8, L); i++) {
+      const a = random() * PI * 2, sp = 50 + random() * 170, s = 6 + random() * 9;
+      this.addP({ square: true, rot: PI / 4, col: i % 3 === 0 ? GOLD : i % 3 === 1 ? "#fff" : col, x, y, vx: cos(a) * sp, vy: sin(a) * sp, spin: (random() - 0.5) * 600, decay: 1.6, s0: s, grow: -0.7 });
+    }
+  },
+  confetti(x, y, L, col) {
+    for (let i = 0; i < 16 + min(10, L); i++) {
+      const a = -PI / 2 + (random() - 0.5) * 2.2, sp = 160 + random() * 220;
+      this.addP({ rect: true, rw: 9, rh: 5, rot: random() * PI, col: RAINBOW[floor(random() * RAINBOW.length)], x, y, vx: cos(a) * sp, vy: sin(a) * sp, g: 520, spin: (random() - 0.5) * 900, decay: 1.1 });
+    }
+  },
+  hearts(x, y, L, col) {
+    for (let i = 1; i <= 6 + min(6, floor(L / 2)); i++) {
+      this.addP({ type: "text", txt: "♥", s: 14 + random() * 12, st: 2, col: i % 2 === 0 ? "#ff5d8f" : col, x: x + (random() - 0.5) * 40, y, vx: (random() - 0.5) * 120, vy: -90 - random() * 120, decay: 1.2, drag: false, g: -40 });
+    }
+  },
+  stars(x, y, L, col) {
+    for (let i = 1; i <= 6; i++) {
+      const a = (i / 6) * PI * 2 + random() * 0.5;
+      this.addP({ type: "text", txt: "★", s: 18, st: 2, col: i % 2 === 0 ? GOLD : "#fff", x, y, vx: cos(a) * 330, vy: sin(a) * 330, spin: 360, decay: 1.5 });
+      for (let k = 1; k <= 3; k++) this.addP({ s: 6 - k, col, x, y, vx: cos(a) * (330 - k * 60), vy: sin(a) * (330 - k * 60), decay: 1.8 + k * 0.3 });
+    }
+  },
+  fireworks(x, y, L, col) {
+    this.addP({ col: "#fff", x, y, vx: 0, vy: 0, s0: 40, grow: 2.5, decay: 4 });
+    const n = 18 + min(10, L);
+    for (let i = 1; i <= n; i++) {
+      const a = i / n * PI * 2, c = RAINBOW[i % RAINBOW.length];
+      this.addP({ s: 6, col: c, x, y, vx: cos(a) * 240, vy: sin(a) * 240, g: 160, decay: 1.05 });
+      this.addP({ s: 4, col: lerpHex(c, "#ffffff", 0.5), x, y, vx: cos(a) * 150, vy: sin(a) * 150, g: 160, decay: 1.3 });
+    }
+  },
+  lightning(x, y, L, col) {
+    this.addP({ col: "#e6f7ff", x, y, vx: 0, vy: 0, s0: 50, grow: 2, decay: 5 });
+    for (let i = 1; i <= 5; i++) {
+      const a = i / 5 * PI * 2 + random() * 0.6;
+      let px = x, py = y;
+      for (let seg = 1; seg <= 3; seg++) {
+        const aa = a + (seg % 2 === 0 ? 0.6 : -0.6), len = 26 + random() * 14;
+        const nx = px + cos(aa) * len, ny = py + sin(aa) * len;
+        this.particles.push({ type: "bar", x0: px, y0: py, x1: nx, y1: ny, w: 4, col: seg === 1 ? "#fff" : "#7fdcff", x: (px + nx) / 2, y: (py + ny) / 2, vx: 0, vy: 0, life: 1, decay: 3.2 - seg * 0.3, rot: 0 });
+        px = nx; py = ny;
+      }
+    }
+    STYLES.classic.call(this, x, y, min(L, 4), col);
+  },
+  blackhole(x, y, L, col) {
+    const r = (C.RAD[L] || 30) * 1.6, n = 14 + min(10, L), hot = "#ffb347";
+    for (let i = 1; i <= n; i++) {
+      const a = i / n * PI * 2 + random() * 0.3, rr = r * (0.8 + random() * 0.6), sp = 170 + random() * 60;
+      this.addP({ col: i % 3 === 0 ? "#fff" : i % 3 === 1 ? hot : col, x: x + cos(a) * rr, y: y + sin(a) * rr, vx: -sin(a) * sp, vy: cos(a) * sp, ox: x, oy: y, pull: 2600, drag: false, decay: 2.2, s0: 7, grow: -0.7 });
+    }
+    this.addP({ col: "#000", st: 3, stc: hot, x, y, vx: 0, vy: 0, s0: r * 0.7, grow: -0.9, decay: 2.2 });
+    this.addP({ ring: true, col: "#fff1d6", st: 5, x, y, vx: 0, vy: 0, s0: 10, grow: r * 0.32, decay: 1.8, wait: 0.3 });
+  },
+  bubbles(x, y, L, col) {
+    const tint = lerpHex(col, "#ffffff", 0.6);
+    for (let i = 0; i < 7 + min(7, L); i++) {
+      const s = 8 + random() * 12;
+      this.addP({ ring: true, fillA: 0.18, col: tint, stc: "#fff", st: 1.6, x: x + (random() - 0.5) * 30, y: y + (random() - 0.5) * 20, vx: (random() - 0.5) * 160, vy: -(60 + random() * 120), g: -90, decay: 0.9 + random() * 0.5, s0: s, grow: 0.4 });
+    }
+  },
+  splash(x, y, L, col) {
+    for (let i = 0; i < 10 + min(8, L); i++) {
+      const a = -PI / 2 + (random() - 0.5) * 2.2, sp = 200 + random() * 200, s = 6 + random() * 6;
+      this.addP({ col: random() < 0.25 ? lerpHex(col, "#ffffff", 0.6) : col, x, y, vx: cos(a) * sp, vy: sin(a) * sp, g: 950, drag: false, decay: 1.3, s0: s, grow: -0.5 });
+    }
+    this.addP({ ring: true, col: lerpHex(col, "#ffffff", 0.4), st: 3, x, y, vx: 0, vy: 0, s0: 10, grow: 9, decay: 2.2 });
+  },
+  shatter(x, y, L, col) {
+    const cols = ["#ffffff", "#bff3ff", "#ffd1f0", lerpHex(col, "#ffffff", 0.5)];
+    const r = C.RAD[L] || 30;
+    for (let i = 1; i <= 6; i++) this.particles.push({ type: "crack", ang: (i / 6 * 360 + random() * 40) * PI / 180, len: r * (0.9 + random() * 0.7), col: "#fff", x, y, vx: 0, vy: 0, life: 1, decay: 3, rot: 0 });
+    this.addP({ col: "#fff", x, y, vx: 0, vy: 0, s0: r * 1.2, grow: 0.6, decay: 3.2, life: 0.6 });
+    for (let i = 1; i <= 12 + min(10, L); i++) {
+      const a = random() * PI * 2, sp = 180 + random() * 240;
+      this.addP({ square: true, rot: random() * PI / 2, st: 1.2, stc: "#fff", s: 5 + random() * 8, col: cols[i % 4], x, y, vx: cos(a) * sp, vy: sin(a) * sp - 120, g: 720, decay: 0.95, spin: (random() - 0.5) * 800, life: 0.85 });
+    }
+  },
+  glasswave(x, y, L, col) {
+    const cols = ["#ffffff", "#bff3ff", lerpHex(col, "#ffffff", 0.5)];
+    for (let i = 1; i <= 4 + min(6, floor(L / 2)); i++) {
+      const a = random() * PI * 2, sp = 90 + random() * 120;
+      this.addP({ s: 4 + random() * 3, col: cols[i % 3], x, y, vx: cos(a) * sp, vy: sin(a) * sp, decay: 2.4 });
+    }
+  },
+  gold(x, y, L, col) {
+    for (let i = 0; i < 10 + min(8, L); i++) {
+      const a = -PI / 2 + (random() - 0.5) * 2.6, sp = 140 + random() * 200;
+      this.addP({ s: 11, col: GOLD, st: 2, stc: GOLD_EDGE, x, y, vx: cos(a) * sp, vy: sin(a) * sp, g: 600, decay: 1.2 });
+    }
+  },
+};
+
+// a still blob drawn like in the game, for shop previews
+export function drawPreview(canvas, look, level, aspect = 1.3, rotDeg = -8) {
+  const r = new Renderer(canvas);
+  r.palette = (look.colors && look.colors.palette) || C.COLORS;
+  r.skin = look.skin || {};
+  const R = C.RAD[level] - BEAD, n = 34;
+  const ang = rotDeg * PI / 180;
+  const b = { id: 0, level, n, x: new Float64Array(n), y: new Float64Array(n), cx: 0, cy: 0, ang, onBar: false, rr: R, flash: 0, fresh: 0 };
+  const ca = cos(ang), sa = sin(ang);
+  for (let i = 0; i < n; i++) {
+    const th = i / n * 2 * PI;
+    const k = 1 + 0.05 * cos(2 * th + 1) + 0.035 * cos(3 * th + 2);
+    const ox = cos(th) * R * aspect * k, oy = sin(th) * R * k * 0.82;
+    b.x[i] = ox * ca - oy * sa; b.y[i] = ox * sa + oy * ca;
+  }
+  const v = r.makeView(b);
+  v.la = ang;
+  const g = r.g;
+  const W = canvas.width, H = canvas.height;
+  const k = min(W / (2 * R * aspect + 16), H / (2 * R * 0.82 + 16));
+  g.setTransform(k, 0, 0, k, W / 2, H / 2);
+  r.drawBlob(g, b, v, false, false, true);
+}

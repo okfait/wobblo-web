@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Wobblo</title>
+<meta name="description" content="squishy blob merge game. throw blobs, same numbers merge, don't let the cup fill up.">
+<meta name="theme-color" content="#171717">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Wobblo">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="img/icon192.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud">
+  <button id="menuBtn" class="chip btn">wobblo</button>
+  <div id="chips">
+    <div class="chip" id="chipBest"><img src="img/board_trophy.webp" alt=""><span>0</span></div>
+    <div class="chip" id="chipCoins"><img src="img/p_coins1.webp" alt=""><span>0</span></div>
+    <div class="chip" id="chipStreak"><img src="img/p_flame.webp" alt=""><span>0</span></div>
+  </div>
+  <div id="daily"><div id="dailyTop"></div><div id="dailyLine"></div></div>
+  <div id="fps"></div>
+</div>
+
+<div id="hint"><img src="img/hand_tap.webp" alt=""><span></span></div>
+<div id="note"></div>
+
+<div id="menu" class="overlay">
+  <div id="logo">wobblo<small></small></div>
+  <div id="list"></div>
+</div>
+
+<div id="over" class="overlay">
+  <div id="redWash"></div>
+  <div class="overBox">
+    <div id="overNew">new best!</div>
+    <div id="overScore">0</div>
+    <div id="overBest"></div>
+    <div id="overCoins"></div>
+    <div id="overCont"></div>
+    <div id="contBtns"></div>
+    <div id="overBtns"></div>
+  </div>
+</div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

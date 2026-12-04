@@ -1,0 +1,15 @@
+{
+  "name": "Wobblo",
+  "short_name": "Wobblo",
+  "description": "squishy blob merge game",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#171717",
+  "theme_color": "#171717",
+  "icons": [
+    { "src": "img/icon192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icon512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
