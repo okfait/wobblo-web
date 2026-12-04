@@ -67,6 +67,22 @@ const RO = {
   "every other": "din două în două", "castle": "castel", "towers": "turnuri", "guards": "gărzi", "big blobs": "blob-uri mari", "tiny blobs": "blob-uri mici",
   "floaty": "plutitor", "heavy": "greu", "3 minute rush": "goana de 3 minute", "the row only gives 1s and 2s": "rândul dă doar 1 și 2",
   "low gravity, everything floats": "gravitație mică, totul plutește", "everything falls faster": "totul cade mai repede", "best score in 3 minutes": "cel mai mare scor în 3 minute",
+
+  // shop item names + continues
+  "classic": "clasic", "mint": "mentă", "pastel": "pastel", "ocean": "ocean", "mono": "mono", "sunset": "apus", "arcade": "arcade",
+  "berry": "fructe de pădure", "autumn": "toamnă", "neon": "neon", "candy": "bomboane", "aurora": "auroră", "black hole": "gaură neagră",
+  "prism": "prismă", "gold rush": "goana după aur", "frostbite": "ger", "marble": "marmură", "cute face": "față drăguță", "ink": "cerneală",
+  "pearl": "perlă", "jelly": "jeleu", "spotty": "cu buline", "bubble": "bulă", "frosted": "brumat", "royal": "regal", "lava": "lavă",
+  "ghost": "fantomă", "galaxy": "galaxie", "glass": "sticlă", "crystal": "cristal", "midnight": "miezul nopții", "forest": "pădure",
+  "bubblegum": "gumă de mestecat", "deep space": "spațiu adânc", "event horizon": "orizontul evenimentelor", "gold cup": "cupa de aur",
+  "ice": "gheață", "bubbles": "bule", "confetti": "confetti", "fireworks": "artificii", "hearts": "inimioare", "lightning": "fulger",
+  "pop": "pocnet", "rings": "inele", "shooting stars": "stele căzătoare", "sparkle": "sclipici", "splash": "stropi",
+  "glass shatter": "sticlă spartă", "glass shockwave": "undă de șoc",
+  "pop small blobs": "sparge blob-urile mici", "shake + shrink": "scutură + micșorează", "pop top half": "sparge jumătatea de sus",
+  "daily quests": "misiuni zilnice", "weekly quests": "misiuni săptămânale", "monthly quests": "misiuni lunare",
+  "claim!": "colectează!", "claimed": "colectat", "not yet": "încă nu", "menu": "meniu", "new biggest blob": "cel mai mare blob nou",
+  "game over": "ai pierdut", "game over!": "ai pierdut!", "tap to continue": "atinge ca să continui", "level": "nivel", "chapter": "capitol",
+  "best · with blobs": "record · cu blob-uri", "best · start empty": "record · începe gol", "auto": "auto",
   "to spare": "rămase", "left": "rămase", "throw": "aruncare", "score": "scor", "free": "gratis", "owned": "ai deja", "equipped": "echipat", "tap again": "mai apasă", "use": "folosește", "the end": "final",
 };
 // phrases with numbers in them
@@ -74,7 +90,7 @@ const PAT = [
   [/^level (\d+)$/, "nivelul $1"], [/^floor: (.+)$/, (m, a) => "fund: " + tr1(a)], [/^cup: (.+)$/, (m, a) => "cupă: " + tr1(a)],
   [/^starts with (pyramid|twins|fortress|sandwich|zigzag|stairs|mirror|mountain|valley|checker|walls|castle|towers|guards)$/, (m, a) => "începe cu " + tr1(a)],
   [/^(\d+) stones?$/, (m, a) => a + (a === "1" ? " piatră" : " pietre")], [/^make (\d+)$/, "fă $1"], [/^level (\d+) done!$/, "nivelul $1 gata!"], [/^boss$/, "boss"],
-  [/^make a ([\d,]+)$/, "fă un $1"], [/^make ([\d,]+) blobs of ([\d,]+)$/, "fă $1 blob-uri de $2"], [/^make (\d+)$/, "fă $1"],
+  [/^make an? ([\d,]+)$/, "fă un $1"], [/^make ([\d,]+) blobs of ([\d,]+)$/, "fă $1 blob-uri de $2"], [/^make (\d+)$/, "fă $1"],
   [/^get ([\d,]+) points$/, "fă $1 puncte"], [/^do (\d+) merges$/, "fă $1 uniri"],
   [/^in (\d+) throws$/, "în $1 aruncări"], [/^in (\d+:\d\d)$/, "în $1"],
   [/^1 throw left$/, "1 aruncare rămasă"], [/^(\d+) throws left$/, "$1 aruncări rămase"], [/^(\d+:\d\d) left$/, "mai ai $1"],
@@ -86,16 +102,19 @@ const PAT = [
   [/^daily cup #(\d+)$/, "cupa zilei #$1"], [/^starts with (.+)$/, (m, a) => "începe cu " + tr1(a)],
   [/^today: (.+)$/, "azi: $1"], [/^new cup in (.+)$/, "cupă nouă în $1"], [/^new in (.+)$/, "noi în $1"],
   [/^([\d,]+) needed$/, "trebuie $1"], [/^\+(\d+) throws$/, "+$1 aruncări"], [/^\+(\d+) seconds$/, "+$1 secunde"],
-  [/^best with blobs (.+)$/, "record cu blob-uri $1"], [/^best empty (.+)$/, "record gol $1"], [/^fastest ([\d,]+)$/, "cel mai rapid $1"],
+  [/^best with blobs ([\d,]+)$/, "record cu blob-uri $1"], [/^best empty ([\d,]+)$/, "record gol $1"], [/^fastest ([\d,]+)$/, "cel mai rapid $1"],
   [/^keep going\?\s+\((\d+) left\)$/, "continui? (mai ai $1)"], [/^quest done!\s+(.+)$/, (m, a) => "misiune gata! " + tr1(a)],
-  [/^day (\d+) streak!\s+\+(\d+) coins$/, "ziua $1 la rând! +$2 monede"], [/^got (.+)!$/, "ai luat $1!"],
-  [/^make a ([\d,]+) to unlock this$/, "fă un $1 ca să deblochezi asta"], [/^finish all (\w+) quests$/, (m, a) => "termină toate misiunile " + tr1(a)],
+  [/^day (\d+) streak!\s+\+(\d+) coins$/, "ziua $1 la rând! +$2 monede"], [/^got (.+)!$/, (m, a) => "ai luat " + tr1(a) + "!"],
+  [/^make an? ([\d,]+) to unlock this$/, "fă un $1 ca să deblochezi asta"], [/^finish all (\w+) quests$/, (m, a) => "termină toate misiunile " + tr1(a)],
   [/^merge (\d+) times in the top row$/, "fă $1 uniri în rândul de sus"], [/^merge (\d+) times$/, "fă $1 uniri"],
   [/^play (\d+) games$/, "joacă $1 jocuri"], [/^get (.+) points in one game$/, "fă $1 puncte într-un joc"],
   [/^play for (\d+) hours$/, "joacă $1 ore"], [/^play for (\d+) min$/, "joacă $1 min"], [/^play on (\d+) different days$/, "joacă în $1 zile diferite"],
-  [/^make a ([\d,]+) in under (.+)$/, "fă un $1 în sub $2"], [/^make a ([\d,]+), start empty$/, "fă un $1, începând gol"],
+  [/^make an? ([\d,]+) in under (.+)$/, "fă un $1 în mai puțin de $2"], [/^make an? ([\d,]+), start empty$/, "fă un $1, începând gol"],
   [/^make (\d+) blobs of ([\d,]+) or bigger$/, "fă $1 blob-uri de $2 sau mai mari"],
-  [/^the cup starts with (.+)$/, "cupa începe cu $1"], [/^(\d+)\/(\d+) left$/, "$1/$2 rămase"], [/^(.+) on top$/, "$1 deasupra"],
+  [/^the cup starts with (.+)$/, "cupa începe cu $1"], [/^\+([\d,]+) coins?$/, "+$1 monede"], [/^(\d+) coins?$/, "$1 monede"],
+  [/^sounds from freesound, (.+)\. all edited \(trimmed, faded, pitched\)\. other sounds CC0, list in sfx\/CREDITS\.txt$/, (m, a) => "sunete de pe freesound, " +
+    a.replace(/" by /g, "\" de ").replace(/\(merge\)/g, "(unire)").replace(/\(stars\)/g, "(stele)").replace(/\(game over\)/g, "(final de joc)").replace(/\(win\)/g, "(victorie)").replace(/\(quests?\)/g, "(misiuni)").replace(/\(coins?\)/g, "(monede)") +
+    ". toate editate (tăiate, cu fade, pitch schimbat). restul sunetelor sunt CC0, lista e în sfx/CREDITS.txt"], [/^(\d+)\/(\d+) left$/, "$1/$2 rămase"], [/^(.+) on top$/, "$1 deasupra"],
 ];
 function tr1(t) {
   const k = t.trim();

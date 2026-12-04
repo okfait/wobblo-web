@@ -199,7 +199,7 @@ ui.drawPlate = (g) => {
 // screen-space layer: big score under the cup on phones + orbs, ripples, danger glow
 ui.drawTop = (g) => {
   if (!world) return;
-  if (scoreSpot.mode === "below") J.drawScore(g, scoreSpot.x, scoreSpot.y, scoreSpot.fs, Math.floor(shown).toLocaleString("en-US"), "score");
+  if (scoreSpot.mode === "below") J.drawScore(g, scoreSpot.x, scoreSpot.y, scoreSpot.fs, Math.floor(shown).toLocaleString("en-US"), tr("score"));
   J.draw(g, vw, vh);
 };
 function onSideText(px, py) {
@@ -216,7 +216,7 @@ function refreshMenuCoins() {
   const el = $("menuCoins");
   if (!el) return;
   const sp = el.querySelector("span");
-  const to = save.coins;
+  const to = save.coins - coinHold;
   if (menuCoinsShown === null || !$("menu").classList.contains("show")) { menuCoinsShown = to; sp.textContent = to.toLocaleString("en-US"); return; }
   if (to === menuCoinsShown) return;
   const from = menuCoinsShown, t0 = performance.now(), dur = Math.min(900, 350 + Math.abs(to - from) * 0.4);
@@ -229,6 +229,64 @@ function refreshMenuCoins() {
     if (k < 1) menuCoinsRaf = requestAnimationFrame(step); else menuCoinsShown = to;
   };
   menuCoinsRaf = requestAnimationFrame(step);
+}
+// claimed coins: they burst out of the reward, hang for a moment, then get pulled into the coin pill
+// like a magnet (faster and faster), and the counter ticks up as each one lands
+let coinHold = 0;
+function coinFly(fromEl, amount, n) {
+  const chip = $("menuCoins");
+  const fr = fromEl.getBoundingClientRect(), tr0 = chip.getBoundingClientRect();
+  if (!tr0.width || matchMedia("(prefers-reduced-motion: reduce)").matches) { refreshMenuCoins(); return; }
+  const tx = tr0.left + 20, ty = tr0.top + tr0.height / 2;
+  const sx = fr.left + fr.width / 2, sy = fr.top + fr.height / 2;
+  coinHold += amount;
+  let left = amount;
+  const coins = [];
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement("i");
+    el.className = "flyCoin";
+    document.body.appendChild(el);
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.5;        // mostly up and out
+    const sp = 420 + Math.random() * 420;
+    coins.push({ el, x: sx, y: sy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: -i * 0.022, hold: 0.3 + Math.random() * 0.2, rot: Math.random() * 360, vr: (Math.random() - 0.5) * 900, share: i === n - 1 ? -1 : Math.floor(amount / n), done: false });
+  }
+  let last = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.033, (now - last) / 1000);
+    last = now;
+    let alive = 0;
+    for (const c of coins) {
+      if (c.done) continue;
+      alive++;
+      c.t += dt;
+      if (c.t < 0) { c.el.style.opacity = "0"; continue; }
+      if (c.t < c.hold) {
+        // burst: flies out, slows down, falls a little
+        c.vx *= Math.pow(0.008, dt); c.vy = c.vy * Math.pow(0.008, dt) + 520 * dt;
+      } else {
+        // magnet: steer toward the pill, pull gets stronger every frame
+        const m = c.t - c.hold;
+        const dx = tx - c.x, dy = ty - c.y, d = Math.hypot(dx, dy) || 1;
+        const want = 260 + 3200 * m * m + 500 * m;
+        const k = Math.min(1, dt * (2.5 + 22 * m));
+        c.vx += (dx / d * want - c.vx) * k; c.vy += (dy / d * want - c.vy) * k;
+        if (d < 16 || (c.vx * dx + c.vy * dy < 0 && d < 40) || m > 1.6) {
+          c.done = true; c.el.remove();
+          const add = c.share < 0 ? left : c.share;
+          left -= add; coinHold = Math.max(0, coinHold - add);
+          refreshMenuCoins();
+          chip.classList.remove("hit"); void chip.offsetWidth; chip.classList.add("hit");
+          continue;
+        }
+      }
+      c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.vr * dt;
+      const sc = c.t < 0.12 ? 0.4 + 0.6 * (c.t / 0.12) : 1;
+      c.el.style.opacity = "1";
+      c.el.style.transform = `translate(${c.x - 11}px, ${c.y - 11}px) rotate(${c.rot}deg) scale(${sc}, ${sc * (0.55 + 0.45 * Math.abs(Math.cos(c.rot * Math.PI / 180)))})`;
+    }
+    if (alive) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 function coinChipShake() {
   const el = $("menuCoins");
@@ -319,6 +377,7 @@ function startGame(m, n) {
   J.reset();
   R.views.clear();
   hudKey = "";
+  hudReset(m === "level");
   layout();
   updateDailyHud();
   lastBump = [0, 0]; foldT = [-9, -9];
@@ -488,7 +547,7 @@ function mergeJuice(ev, pts) {
 function bigBanner(ev) {
   const L = Math.min(ev.level, C.MAXL);
   const col = R.palette[L] || C.COLORS[L];
-  J.banner(String(C.NUMS[L]) + "!", "new biggest blob", col, R.ox + CW / 2 * R.scale, R.oy + CH * 0.42 * R.scale);
+  J.banner(String(C.NUMS[L]) + "!", tr("new biggest blob"), col, R.ox + CW / 2 * R.scale, R.oy + CH * 0.42 * R.scale);
 }
 
 // ---- quests
@@ -637,7 +696,7 @@ function pickAt(x, y, touch) {
 cv.addEventListener("pointerdown", (e) => {
   unlockAudio();
   if (onSideText(e.clientX, e.clientY) && state === "play") { sfx("click"); openMenu("main"); return; }
-  if (state !== "play" || ui.dragging || R.introOn) return;
+  if (state !== "play" || ui.dragging || R.introOn || hudHold) return;
   if (e.button === 2) return;
   if (lvl && lvl.d.limitKind === "throws" && throwsLeft() <= 0) return;
   const touch = e.pointerType !== "mouse";
@@ -726,13 +785,15 @@ let lowRun = 0;
 function frame(now) {
   let dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  // level HUD: once the "level N" title is floating away, the tiles pop up big in the middle and glide into place
+  if (state === "play" && world && hudHold && !hudAnims && (!R.intro || R.intro.t >= HUD_AT)) hudFly();
   if (state === "play" && world && R.introOn) { acc = 0; }
   else if (state === "play" && world) {
     acc = Math.min(acc + dt, 2 * STEP);
     let steps = 0;
     while (acc >= STEP && steps < 2) {
       world.update(STEP);
-      run.t += STEP;
+      if (!hudHold) run.t += STEP; // the level clock waits for the HUD to land
       handleEvents();
       acc -= STEP;
       steps++;
@@ -799,8 +860,80 @@ function leanOff() { Object.assign(R.lean, { x: 0, y: 0, r: 0, vx: 0, vy: 0, vr:
 R.onLand = () => {
   sfx("start"); H.land();
   // first-time hint waits until the level name has floated away, so they don't overlap
-  setTimeout(() => { if (hintStep === 1 && state === "play") hint("drag anywhere to aim, let go to throw"); }, 1300);
+  if (!hudHold) setTimeout(() => { if (hintStep === 1 && state === "play" && !hudHold) hint("drag anywhere to aim, let go to throw"); }, 1300);
 };
+
+// ---- level HUD intro: the two tiles show up big in the middle of the cup, hang there for a beat,
+// then swoop on a curve up to their normal spots. the timer (and throwing) only starts once they've landed.
+const HUD_AT = 1.45; // seconds into the cup intro (the "level N" title is fading out by then)
+let hudHold = false, hudAnims = null;
+function hudReset(on) {
+  if (hudAnims) hudAnims.forEach((a) => a.cancel());
+  hudAnims = null;
+  hudHold = on;
+  $("lvHud").classList.remove("wait");
+}
+function hudFly() {
+  const lh = $("lvHud");
+  const tiles = [...lh.querySelectorAll(".lt")];
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!lh.classList.contains("show") || !tiles.length || reduce) { hudDone(); return; }
+  lh.classList.remove("in");
+  const rs = tiles.map((t) => t.getBoundingClientRect());
+  // side by side if that's big enough, else stacked (phones) so they can be properly big
+  const gap = 12, W = rs.reduce((a, r) => a + r.width, 0) + gap * (rs.length - 1);
+  const maxW = Math.max(...rs.map((r) => r.width)), stackH = rs.reduce((a, r) => a + r.height, 0) + gap * (rs.length - 1);
+  const cupH = CH * R.scale;
+  let S = Math.min(1.75, (innerWidth - 36) / W);
+  const stack = S < 1.4;
+  if (stack) S = Math.max(1, Math.min(1.8, (innerWidth - 40) / maxW, (cupH * 0.62) / stackH));
+  const cx = innerWidth / 2, cy = R.oy + cupH * 0.44;
+  let off = 0;
+  const ease = (u) => u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  const P0 = 0.18, P1 = 0.5, P2 = 0.9, DUR = 1650; // pop in | hold | fly | land
+  hudAnims = tiles.map((t, i) => {
+    const r = rs[i];
+    const fx = r.left + r.width / 2, fy = r.top + r.height / 2;               // where it ends up
+    const bx = stack ? cx : cx - (W * S) / 2 + (off + r.width / 2) * S;     // where it starts, big
+    const by = stack ? cy - (stackH * S) / 2 + (off + r.height / 2) * S : cy;
+    off += (stack ? r.height : r.width) + gap;
+    const side = fx < innerWidth / 2 ? -1 : 1;
+    // curve control point: out to the side and a bit below, so it swings up like a thrown ball
+    const kx = (bx + fx) / 2 + side * Math.max(50, Math.abs(fx - bx) * 0.9), ky = by - (by - fy) * 0.2;
+    const tf = (x, y, sx, sy, rot = 0) => `translate(${(x - fx).toFixed(1)}px, ${(y - fy).toFixed(1)}px) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(3)}, ${(sy ?? sx).toFixed(3)})`;
+    const kf = [
+      { offset: 0, transform: tf(bx, by + 30, S * 0.35), opacity: 0 },
+      { offset: P0 * 0.6, transform: tf(bx, by - 4, S * 1.1), opacity: 1 },
+      { offset: P0, transform: tf(bx, by, S), opacity: 1 },
+      { offset: P1, transform: tf(bx, by - 6, S), opacity: 1 },
+    ];
+    const N = 14;
+    for (let k = 1; k <= N; k++) {
+      const u = ease(k / N), v = 1 - u;
+      const x = v * v * bx + 2 * v * u * kx + u * u * fx;
+      const y = v * v * by + 2 * v * u * ky + u * u * fy;
+      const sc = S + (1 - S) * u;
+      const rot = side * 9 * Math.sin(Math.PI * u);                           // leans into the turn
+      kf.push({ offset: P1 + (P2 - P1) * k / N, transform: tf(x, y, sc, sc, rot), opacity: 1 });
+    }
+    kf.push({ offset: P2 + (1 - P2) * 0.45, transform: tf(fx, fy, 1.1, 0.88), opacity: 1 }); // squish on landing
+    kf.push({ offset: 1, transform: "none", opacity: 1 });
+    return t.animate(kf, { duration: DUR, delay: i * 90, easing: "linear", fill: "backwards" });
+  });
+  lh.classList.remove("wait");
+  sfx("click", 1.25, 0.7); H.tap();
+  const anims = hudAnims;
+  setTimeout(() => { if (hudAnims === anims) sfx("click", 0.85, 0.55); }, DUR * P2 + 60);
+  anims[anims.length - 1].finished.then(() => { if (hudAnims === anims) hudDone(); }).catch(() => {});
+}
+function hudDone() {
+  hudHold = false;
+  $("lvHud").classList.remove("wait");
+  H.tap();
+  // the clock starts now: give the time tile a little kick so you see it's running
+  if (lvl && lvl.d.limitKind === "time") { const lim = $("lvLim"); lim.classList.remove("bump"); void lim.offsetWidth; lim.classList.add("bump"); }
+  if (hintStep === 1 && state === "play") setTimeout(() => { if (hintStep === 1 && state === "play") hint("drag anywhere to aim, let go to throw"); }, 250);
+}
 
 let hudKey = "";
 function updateDailyHud() {
@@ -826,8 +959,9 @@ function updateDailyHud() {
       lh.querySelector(".lvGoalL").textContent = LV.goalWord(d);
       gb.style.display = d.kind === "make" ? "none" : "";
       lh.querySelector(".lvLimL").textContent = isTime ? "time left" : "throws left";
-      lh.classList.remove("in"); void lh.offsetWidth; lh.classList.add("in");
+      if (!hudHold) { lh.classList.remove("in"); void lh.offsetWidth; lh.classList.add("in"); }
     }
+    lh.classList.toggle("wait", hudHold && !hudAnims);
     const gb = $("lvGoal");
     if (d.kind === "makeN") gb.textContent = h + "/" + need;
     else if (d.kind !== "make") { const k = (v) => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(v); gb.textContent = k(h) + "/" + k(need); }
@@ -1348,9 +1482,10 @@ function questSection(sc, p) {
         if (s.got[i]) return;
         s.got[i] = true;
         save.coins += q.reward;
+        coinFly(r.querySelector(".rw img"), q.reward, Math.min(14, 6 + Math.round(q.reward / 60)));
         store(true); sfx("coin"); H.buy();
         const rc = bar.getBoundingClientRect();
-        confetti(rc.left + rc.width / 2, rc.top, 14, 300);
+        confetti(rc.left + rc.width / 2, rc.top, 10, 260);
         view("quests", true);
       });
     } else bar.querySelector("b").textContent = Q.prog(q.kind, have, need) || "not yet";
@@ -1373,7 +1508,8 @@ function questSection(sc, p) {
       if (s.bonus) return;
       s.bonus = true;
       save.coins += Q.BONUS[p];
-      store(true); sfx("coin"); sfx("coin", 1.26, 0.8, 0.13); H.buy();
+      coinFly(b.querySelector(".rw img"), Q.BONUS[p], 20);
+      store(true); sfx("coin"); sfx("coin", 1.26, 0.7, 0.16); H.buy();
       const rc = bar.getBoundingClientRect();
       confetti(rc.left + rc.width / 2, rc.top, 24, 360);
       view("quests", true);
@@ -1395,5 +1531,5 @@ document.fonts?.ready?.then(() => R.views.clear());
 boot();
 // test hook (only with ?debug in the address)
 if (location.search.includes("debug")) {
-  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot, view(v) { view(v); } };
+  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot, view(v) { view(v); }, card(n) { levelCard(n); }, end(won, why) { levelEnd(won, why); }, over() { if (world) world.over = true; } };
 }

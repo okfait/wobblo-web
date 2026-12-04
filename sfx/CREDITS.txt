@@ -18,7 +18,7 @@ From Freesound (freesound.org):
   hold.mp3   - "Bubble_Pop" by arttim                     https://freesound.org/s/733264/
   win.mp3    - "Success.wav" by Kagateni                  https://freesound.org/s/404358/
                mixed with "Ethereal Woosh.wav" by newagesoup https://freesound.org/s/462089/ (quieter), cut to 3.3s, faded out
-  coin.mp3   - "Purchase Ka-Ching" by Qvantor             https://freesound.org/s/878619/   (trimmed, faded)
+  coin.mp3   - "Coins Shower - Rapid Coin Collection - 05" by boynet   https://freesound.org/s/877911/   (trimmed, faded)
 
 From Kenney (www.kenney.nl):
   warn, buy, nope

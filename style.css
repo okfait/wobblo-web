@@ -48,6 +48,8 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 /* level hud: two big tiles under the top bar (goal | throws left) */
 #lvHud { position: absolute; left: 50%; top: calc(56px + env(safe-area-inset-top)); transform: translateX(-50%); display: none; gap: 10px; pointer-events: none; }
 #lvHud.show { display: flex; }
+#lvHud.wait { visibility: hidden; }
+#lvHud .lt { will-change: transform; transform-origin: 50% 50%; }
 #lvHud.in .lt { animation: tileIn .5s cubic-bezier(.2, 1.6, .4, 1) both; }
 #lvHud.in .lt.lim { animation-delay: .08s; }
 @keyframes tileIn { from { transform: translateY(-24px) scale(.7); opacity: 0 } }
@@ -473,3 +475,9 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 @keyframes cardOut { to { transform: scale(.85) translateY(20px); opacity: 0 } }
 @media (prefers-reduced-motion: reduce) { #list.pop > *, #menu.show, #menu.show #logo, #saga .sn, #menu.mapmode #saga, #lvHud.in .lt { animation: none !important; } }
 #list.pop > .boing, #card .boing, #saga .boing, #saga .sn.boing, .boing.pill { animation: boing .42s cubic-bezier(.2, 1.4, .4, 1); }
+/* claimed coins flying into the coin pill */
+.flyCoin { position: fixed; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; z-index: 60; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 35% 30%, #fff6c2 0 18%, #ffd34a 40%, #f0a800 78%, #c98200 100%);
+  box-shadow: inset 0 0 0 2px #a86a00, inset 0 0 0 4px #ffe07a, 0 2px 0 rgba(0,0,0,.45); will-change: transform; }
+#menuCoins.hit { animation: coinHit .22s cubic-bezier(.2, 1.8, .4, 1); }
+@keyframes coinHit { 0% { scale: 1.14 1.06; } 100% { scale: 1; } }
