@@ -72,3 +72,8 @@
 - If the bot wins fewer than 60% of its runs, the level's goal is eased a step (EASE in levels_tuned.js).
 - Map: one layer per chapter (only near ones are shown), road split per chapter, light beams, drifting motes, light pools under beaten levels, a spotlight on your blob, vignette, themed scenery (ice + snow, gold + twinkles, bombs + embers, gears, portal rings, night sky + moon + fireflies, belts).
 - Levels: the chapter's colour glows behind the cup with light motes drifting up, soft tinted light inside the cup.
+
+## Story round 2 (2026-12-05, after geo's stats)
+- Romanian chapter names redone (no more "fund"): primii pași, puzzle-uri pe podea, forme trăsnite, printre pietre, îngheț total, mecanisme, pe întuneric, zona portalurilor ...
+- Each level floats its own things behind the cup (cup bars + pegs, shapes, rocks, bombs, snowflakes, coins, gears, portal rings, fireflies, conveyor arrows), fading in and out.
+- Calibration from geo's old-version stars: they dropped stars mostly on floor-clearing and clock levels, so those get 10% more room. Map v3.

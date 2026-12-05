@@ -405,6 +405,24 @@ function newRun() {
   return { merges: 0, top: 0, made: new Array(C.MAXL + 2).fill(0), firsts: new Array(C.MAXL + 2).fill(0), t: 0, counted: false, paid: 0, maxes: 0, throws: 0, maxL: 0, madeAt: 0 };
 }
 
+// what floats behind the cup in a level: the level's own things
+function ambKinds(d) {
+  const k = [];
+  if (d.cup || d.mov) k.push("peg", "bar");
+  if (d.mov) k.push("gear");
+  if (d.shape) k.push(...(d.shape === "mix" ? ["square", "pill", "tri"] : [d.shape === "tri" ? "tri" : d.shape]));
+  if (d.wx.length) k.push(d.wx.includes("ice") ? "flake" : "drop");
+  if (d.st) k.push("rock");
+  if (d.bombs || d.bombRow) k.push("bomb");
+  if (d.ice) k.push("flake");
+  if (d.goldP) k.push("coin", "star");
+  if (d.portal) k.push("ring");
+  if (d.belt) k.push("chev");
+  if (d.dark) k.push("fly", "fly");
+  if (d.floor && !k.length) k.push("floor", "blob");
+  if (!k.length) k.push("blob", d.chapter === 0 ? "blob" : "floor");
+  return k;
+}
 function startGame(m, n, opt) {
   // leaving a level that was still going (restart / another level / another mode) = a quit
   if (mode === "level" && lvl && gameActive && run) { lvFlush(); lvStat(lvl.d.n).q++; }
@@ -439,6 +457,7 @@ function startGame(m, n, opt) {
   showOver(false);
   R.particles = []; R.floaters = []; R.waves = []; R.lights = [];
   R.ambient = m === "level" && lvl ? LV.CHAPTERS[lvl.d.chapter].color : null;
+  R.ambKinds = m === "level" && lvl ? ambKinds(lvl.d) : null;
   J.reset();
   R.views.clear();
   hudKey = "";

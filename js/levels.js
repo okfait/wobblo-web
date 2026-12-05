@@ -48,7 +48,7 @@ LV.CHAPTERS = [
 ];
 LV.PER = 10;
 LV.COUNT = LV.CHAPTERS.length * LV.PER;
-LV.VERSION = 2; // bump when the level list / limits change (shows up in "copy my stats")
+LV.VERSION = 3; // bump when the level list / limits change (shows up in "copy my stats")
 
 // floor layouts (rows of blob levels, 0 = a "1"; a second row sits on top of the first)
 const FLOORS = {

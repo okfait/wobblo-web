@@ -25,6 +25,9 @@ for (let n = 1; n <= LV.COUNT; n++) {
   if (p === 9) f *= 0.92;
   if (d.dark) f *= d.dark >= 2 ? 1.25 : 1.15;
   if (d.portal) f *= 1.05;
+  // geo's stats (old version): floor-clearing + clock levels were the ones they dropped stars on, the rest was 3 stars
+  if (d.kind === "clear") f *= 1.1;
+  if (r.lk === "time") f *= 1.1;
   if (d.mov) f *= 1.05;
   if (r.lk === "time") LIM[n] = Math.ceil((med * f + 6) / 5) * 5;
   else LIM[n] = Math.max(10, Math.ceil(med * f));

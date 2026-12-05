@@ -172,6 +172,7 @@ export class Renderer {
     g.fillRect(0, 0, this.cv.width, this.cv.height);
     if (this.lite) return;
     const W = this.cv.width, H = this.cv.height;
+    this.drawFloaters(g, dpr, dt, t, col);
     if (!this.motes) this.motes = Array.from({ length: 22 }, (_, i) => ({ x: random(), y: random(), s: 0.4 + random() * 0.8, z: 1 + random() * 2.2, ph: random() * 6 }));
     for (const m of this.motes) {
       m.y -= dt * 0.018 * m.s;
@@ -185,6 +186,37 @@ export class Renderer {
       g.fillStyle = gm;
       g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
     }
+  }
+
+  // the level's own things (cup bars, snowflakes, coins, bombs, gears ...) drift up behind the cup and fade away.
+  // R.ambKinds = list of kinds for this level (set by the game on start)
+  drawFloaters(g, dpr, dt, t, col) {
+    const kinds = this.ambKinds;
+    if (!kinds || !kinds.length) return;
+    const W = this.cv.width, H = this.cv.height;
+    const N = 14;
+    if (!this.flo || this.floKey !== kinds.join()) {
+      this.floKey = kinds.join();
+      this.flo = Array.from({ length: N }, (_, i) => this.newFloater(kinds, random()));
+    }
+    for (let i = 0; i < this.flo.length; i++) {
+      const f = this.flo[i];
+      f.life += dt;
+      if (f.life > f.span) { this.flo[i] = this.newFloater(kinds, 1.05); continue; }
+      const k = f.life / f.span;
+      const y = (f.y0 - k * f.rise) * H, x = (f.x + 0.025 * sin(t * 0.4 + f.ph)) * W;
+      const a = 0.3 * Math.min(1, k * 5) * Math.min(1, (1 - k) * 3);
+      g.save();
+      g.translate(x, y);
+      g.rotate(f.rot + f.spin * f.life);
+      g.globalAlpha = a;
+      drawFloater(g, f.kind, f.s * dpr, col, t + f.ph);
+      g.restore();
+    }
+  }
+  newFloater(kinds, y0) {
+    return { kind: kinds[Math.floor(random() * kinds.length)], x: 0.04 + random() * 0.92, y0: y0 < 1 ? 0.15 + y0 * 0.9 : y0,
+      rise: 0.35 + random() * 0.4, life: 0, span: 9 + random() * 9, s: 16 + random() * 18, rot: random() * 6.28, spin: (random() - 0.5) * 0.5, ph: random() * 9, pick: random() };
   }
 
   drawIntroGlow(g, dpr) {
@@ -1027,4 +1059,28 @@ export function drawPreview(canvas, look, level, aspect = 1.3, rotDeg = -8) {
   const k = min(W / (2 * R * aspect + 16), H / (2 * R * 0.82 + 16));
   g.setTransform(k, 0, 0, k, W / 2, H / 2);
   r.drawBlob(g, b, v, false, false, true);
+}
+
+// one floating background thing, centred on 0,0, about s px big
+function drawFloater(g, kind, s, col, t) {
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(1.5, s * 0.14); g.lineCap = "round"; g.lineJoin = "round";
+  const circ = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, 2 * PI); if (fill) g.fill(); else g.stroke(); };
+  if (kind === "blob") { circ(0, 0, s); g.beginPath(); g.arc(-s * 0.3, -s * 0.2, s * 0.1, 0, 2 * PI); g.arc(s * 0.3, -s * 0.2, s * 0.1, 0, 2 * PI); g.fill(); }
+  else if (kind === "floor") { const r = s * 0.42; circ(-r, r * 0.6, r); circ(r, r * 0.6, r); circ(0, -r * 1.1, r); }
+  else if (kind === "peg") { circ(0, 0, s * 0.8); circ(0, 0, s * 0.25, true); }
+  else if (kind === "bar") { g.lineWidth = s * 0.5; g.beginPath(); g.moveTo(-s * 1.2, 0); g.lineTo(s * 1.2, 0); g.stroke(); g.lineWidth = s * 0.3; g.strokeStyle = "#000"; g.globalAlpha *= 0.6; g.beginPath(); g.moveTo(-s * 1.2, 0); g.lineTo(s * 1.2, 0); g.stroke(); }
+  else if (kind === "square") { g.beginPath(); g.roundRect(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6, s * 0.35); g.stroke(); }
+  else if (kind === "pill") { g.beginPath(); g.roundRect(-s * 1.2, -s * 0.55, s * 2.4, s * 1.1, s * 0.55); g.stroke(); }
+  else if (kind === "tri") { g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.9, s * 0.65); g.lineTo(-s * 0.9, s * 0.65); g.closePath(); g.stroke(); }
+  else if (kind === "drop") { g.beginPath(); g.moveTo(0, -s); g.quadraticCurveTo(s * 0.75, s * 0.1, 0, s * 0.7); g.quadraticCurveTo(-s * 0.75, s * 0.1, 0, -s); g.stroke(); }
+  else if (kind === "rock") { g.fillStyle = "#77778a"; g.beginPath(); [[-0.9, -0.2], [-0.4, -0.85], [0.5, -0.7], [0.95, 0.1], [0.4, 0.8], [-0.6, 0.7]].forEach(([x, y], i) => i ? g.lineTo(x * s, y * s) : g.moveTo(x * s, y * s)); g.closePath(); g.fill(); }
+  else if (kind === "bomb") { circ(0, s * 0.15, s * 0.75, true); g.beginPath(); g.moveTo(s * 0.45, -s * 0.4); g.quadraticCurveTo(s * 0.8, -s * 1.0, s * 1.1, -s * 0.9); g.stroke(); g.fillStyle = "#ffd84a"; circ(s * 1.1, -s * 0.9, s * (0.18 + 0.08 * sin(t * 9)), true); }
+  else if (kind === "flake") { g.strokeStyle = "#cfefff"; for (let i = 0; i < 3; i++) { g.rotate(PI / 3); g.beginPath(); g.moveTo(-s, 0); g.lineTo(s, 0); g.moveTo(s * 0.55, 0); g.lineTo(s * 0.8, -s * 0.25); g.moveTo(s * 0.55, 0); g.lineTo(s * 0.8, s * 0.25); g.stroke(); } }
+  else if (kind === "coin") { g.fillStyle = "#ffcf40"; g.strokeStyle = "#ffcf40"; circ(0, 0, s * 0.8); circ(0, 0, s * 0.5); g.beginPath(); g.moveTo(0, -s * 0.28); g.lineTo(0, s * 0.28); g.stroke(); }
+  else if (kind === "gear") { const n = 8; g.beginPath(); for (let i = 0; i < n * 2; i++) { const a = i / (n * 2) * 2 * PI, r = i % 2 ? s * 0.72 : s; g.lineTo(cos(a) * r, sin(a) * r); } g.closePath(); g.stroke(); circ(0, 0, s * 0.3); }
+  else if (kind === "ring") { circ(0, 0, s * 0.85); g.beginPath(); g.arc(0, 0, s * 0.5, t * 2, t * 2 + 2.2); g.stroke(); }
+  else if (kind === "fly") { const gr = g.createRadialGradient(0, 0, 0, 0, 0, s); gr.addColorStop(0, "rgba(220,255,170,1)"); gr.addColorStop(1, "rgba(220,255,170,0)"); g.fillStyle = gr; g.globalAlpha = Math.min(1, g.globalAlpha * 4); circ(0, 0, s, true); }
+  else if (kind === "chev") { for (const dx of [-s * 0.5, s * 0.4]) { g.beginPath(); g.moveTo(dx - s * 0.3, -s * 0.6); g.lineTo(dx + s * 0.3, 0); g.lineTo(dx - s * 0.3, s * 0.6); g.stroke(); } }
+  else if (kind === "star") { g.beginPath(); for (let i = 0; i < 10; i++) { const a = i / 10 * 2 * PI - PI / 2, r = i % 2 ? s * 0.4 : s; g.lineTo(cos(a) * r, sin(a) * r); } g.closePath(); g.stroke(); }
+  else circ(0, 0, s * 0.6);
 }
