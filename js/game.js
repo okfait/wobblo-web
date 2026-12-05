@@ -63,6 +63,10 @@ let score = 0, shown = 0;
 let run = null;
 let dailyInfo = null;
 let lvl = null; // current level: { d, extra, buys, endT, won }
+// goal reached: the cup keeps going for a moment (so you SEE the winning merge) before the win card + song.
+// null = not waiting, else seconds waited. Input, the clock and fails are all off while it runs.
+const WIN_WAIT = 2;
+let winWait = null;
 let autoLite = false;
 const ui = { sel: null, hov: null, dragging: false, aim: { ang: Math.PI / 2, len: 0, px: 0, py: 0 }, maxLen: 0 };
 
@@ -405,6 +409,7 @@ function startGame(m, n, opt) {
   // leaving a level that was still going (restart / another level / another mode) = a quit
   if (mode === "level" && lvl && gameActive && run) { lvFlush(); lvStat(lvl.d.n).q++; }
   mode = m;
+  winWait = null;
   tutEnd(false);
   world = new World();
   dailyInfo = null;
@@ -773,6 +778,7 @@ function pickAt(x, y, touch) {
 }
 cv.addEventListener("pointerdown", (e) => {
   unlockAudio();
+  if (winWait != null) return; // level already won, just watching it play out
   if (onSideText(e.clientX, e.clientY) && state === "play") { sfx("click"); openMenu("main"); return; }
   if (state !== "play" || ui.dragging || R.introOn || hudHold || (tut && tut.freeze)) return;
   if (e.button === 2) return;
@@ -833,20 +839,22 @@ cv.addEventListener("contextmenu", (e) => {
   if (ui.dragging) { ui.dragging = false; ui.sel = null; activePointer = null; if (world) world.lockSel = null; }
 });
 cv.addEventListener("wheel", (e) => {
-  if (state === "play" && !ui.dragging && world.shiftSel(e.deltaY < 0 ? -1 : 1)) sfx("hover", 1, 0.6);
+  if (state === "play" && winWait == null && !ui.dragging && world.shiftSel(e.deltaY < 0 ? -1 : 1)) sfx("hover", 1, 0.6);
 }, { passive: true });
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (state === "play") openMenu("main");
+    if (state === "play" && winWait == null) openMenu("main");
     else if ($("menu").classList.contains("show") && gameActive) resume();
   }
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden && state === "play") openMenu("main");
+  if (document.hidden && state === "play" && winWait != null) levelEnd(true); // app closed mid-wait: count the win now
+  else if (document.hidden && state === "play") openMenu("main");
   if (document.hidden) store(true);
 });
 $("menuBtn").addEventListener("click", () => {
   unlockAudio();
+  if (winWait != null) return;
   sfx("click");
   if ($("menu").classList.contains("show")) { if (gameActive) resume(); }
   else openMenu("main");
@@ -871,7 +879,7 @@ function frame(now) {
     let steps = 0;
     while (acc >= STEP && steps < 2) {
       world.update(STEP);
-      if (!hudHold) run.t += STEP; // the level clock waits for the HUD to land
+      if (!hudHold && winWait == null) run.t += STEP; // the level clock waits for the HUD to land (and stops once you've won)
       handleEvents();
       acc -= STEP;
       steps++;
@@ -887,8 +895,8 @@ function frame(now) {
     }
     if (mode === "daily" || mode === "level") updateDailyHud();
     if (dailyInfo && dailyInfo.id === "rush" && run.t >= D.RUSH) world.over = true;
-    if (lvl) levelTick();
-    if (state === "play" && world.over) { endRunStats(); gameOver(); }
+    if (lvl) levelTick(dt);
+    if (state === "play" && winWait == null && world.over) { endRunStats(); gameOver(); }
     // (no extra warning beeps when both sensors are pushed: only the sensor sound plays, the red edge glow warns)
   }
   // score rolls up to what has landed (orbs), and never lags behind once they're all in
@@ -1147,10 +1155,23 @@ async function copyStats() {
 // ------------------------------------------------------------------ levels
 function throwsLeft() { return lvl.d.limit + lvl.extra - run.throws; }
 function timeLeft() { return lvl.d.limit + lvl.extra - run.t; }
-function levelTick() {
+function levelTick(dt) {
   const d = lvl.d;
+  if (winWait != null) {
+    // already won: let the merge finish + sound play out, nothing can fail now
+    winWait += dt;
+    if (winWait >= WIN_WAIT) levelEnd(true);
+    return;
+  }
   const [h, need] = LV.progress(d, run, score);
-  if (h >= need) { levelEnd(true); return; }
+  if (h >= need) {
+    winWait = 0;
+    // drop whatever you were holding, no more throws
+    ui.dragging = false; ui.sel = null; ui.hov = null; activePointer = null; world.lockSel = null;
+    if (tut) tutEnd(tut.step !== "wait" && tut.step !== "aim");
+    hudKey = "";
+    return;
+  }
   if (world.boom) { kaboom(world.boom); levelEnd(false, "kaboom!"); return; }
   if (d.limitKind === "time" && timeLeft() <= 0) { levelEnd(false, "time's up!"); return; }
   // out of throws: give the last blob a few seconds to land and merge
@@ -1165,6 +1186,7 @@ function kaboom(b) {
 }
 function levelEnd(won, reason) {
   const d = lvl.d;
+  winWait = null;
   state = "over";
   gameActive = false;
   ui.sel = null; ui.dragging = false;

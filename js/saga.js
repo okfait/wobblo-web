@@ -5,7 +5,7 @@ import { C } from "./config.js";
 import { LV } from "./levels.js";
 import { drawPreview, FONT } from "./render.js";
 
-const STEP = 112;      // space between two levels, measured along the road
+const STEP = 104;      // space between two levels, measured along the road
 const GAP = 170;       // extra road between chapters (room for the chapter sign)
 const PADR = 200;
 const STAR = `<svg viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.6l-6.2 3.3 1.2-6.9-5-4.9 6.9-1z"/></svg>`;
@@ -28,14 +28,15 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
 
 // ------------------------------------------------------------------ geometry
-// the road is one smooth wave that swings from near the top to near the bottom (fills a tall phone screen);
-// levels sit on it at equal distances along the road
+// the road is one smooth, gentle wave through the middle of the screen; levels sit on it at equal distances along the road.
+// Kept soft on purpose: max slope ~50deg and wide round turns (geo: the old one zig-zagged in sharp V's).
 function geometry(H) {
   const lo = Math.min(H * 0.22, 150), hi = H - Math.min(H * 0.16, 118);
-  const mid = (lo + hi) / 2, amp = Math.max(30, (hi - lo) / 2);
-  const lam = Math.max(380, Math.min(560, amp * 1.9)); // wavelength
+  const mid = (lo + hi) / 2, amp = Math.max(30, (hi - lo) * 0.31);
+  const lam = Math.max(520, Math.min(1100, 2 * Math.PI * amp / Math.tan(50 * Math.PI / 180))); // wavelength
   const k = 2 * Math.PI / lam;
-  const fy = (x) => mid + amp * (0.86 * Math.sin(k * x + 1.9) + 0.14 * Math.sin(k * 2.3 * x + 0.7));
+  // a slow swell in the height so every chapter's curve looks a bit different (too slow to make bends sharper)
+  const fy = (x) => mid + amp * Math.sin(k * x + 1.9) * (0.9 + 0.1 * Math.sin(k * 0.37 * x + 0.7));
   const samp = [];
   let x = -60, sLen = 0, px = x, py = fy(x);
   const want = [];
@@ -59,13 +60,23 @@ function geometry(H) {
   const W = endX + PADR;
   return { pts, samp, W, H, mid, amp, lo, hi, fy };
 }
-// polyline path through the samples between two road lengths
+// smooth curve (cubic beziers that follow the road's own slope) between two road lengths
 function pathPart(G, s0, s1) {
-  let d = "";
-  for (let i = 0; i < G.samp.length; i += 3) {
-    const p = G.samp[i];
+  const dy = (x) => (G.fy(x + 0.5) - G.fy(x - 0.5));
+  let d = "", prev = null;
+  const S = G.samp, last = S.length - 1;
+  for (let i = 0; i <= last; i++) {
+    const p = S[i];
     if (p.s < s0 || p.s > s1) continue;
-    d += (d ? "L" : "M") + p.x.toFixed(1) + "," + p.y.toFixed(1);
+    const next = S[Math.min(last, i + 1)];
+    // one point every ~14px of x, plus always the last one in range
+    if (prev && i % 7 && next.s <= s1 && i < last) continue;
+    if (!prev) d = "M" + p.x.toFixed(1) + "," + p.y.toFixed(1);
+    else {
+      const h = (p.x - prev.x) / 3;
+      d += "C" + (prev.x + h).toFixed(1) + "," + (prev.y + dy(prev.x) * h).toFixed(1) + " " + (p.x - h).toFixed(1) + "," + (p.y - dy(p.x) * h).toFixed(1) + " " + p.x.toFixed(1) + "," + p.y.toFixed(1);
+    }
+    prev = p;
   }
   return d;
 }
@@ -186,13 +197,15 @@ export function buildMap(root, o) {
   const sOf = (x) => { let i = 0; while (i < G.samp.length - 1 && G.samp[i].x < x) i++; return G.samp[i].s; };
   const svgs = LV.CHAPTERS.map((ch, c) => {
     const [a, b] = chX[c];
-    const x0 = Math.floor(a) - 30, w = Math.ceil(b - a) + 60;
+    // each chapter's svg covers exactly its own stretch (cut clean at the edges) so the roads join without a seam
+    const x0 = Math.floor(a), w = Math.ceil(b) - x0;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "sgRoad");
     svg.setAttribute("width", w); svg.setAttribute("height", H);
     svg.setAttribute("viewBox", `${x0} 0 ${w} ${H}`);
     svg.style.left = x0 + "px";
-    const s0 = sOf(x0), s1 = sOf(x0 + w);
+    svg.style.overflow = "hidden";
+    const s0 = sOf(x0 - 40), s1 = sOf(x0 + w + 40);
     const d = pathPart(G, s0, s1);
     const walk = curS > s0 ? `<path d="${pathPart(G, s0, Math.min(s1, curS))}" class="walk" style="stroke:${ch.color}"/>` : "";
     svg.innerHTML = `<path d="${d}" class="edge"/><path d="${d}" class="base"/>${walk}<path d="${d}" class="lane"/>`;
