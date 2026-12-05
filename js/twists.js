@@ -108,3 +108,178 @@ export function drawMark(g, b, time) {
   g.stroke();
   g.restore();
 }
+
+// ------------------------------------------------------------------ story mode extras (chapter 7+)
+const PCOL = ["#ff7af5", "#5fd8ff"];
+// portals (under the blobs): two glowing swirly rings per pair, same colour = same pair
+export function drawPortals(g, world, time) {
+  if (!world.portals) return;
+  g.save();
+  world.portals.forEach((p, k) => {
+    const col = PCOL[k % PCOL.length];
+    for (const [x, y, dir] of [[p.ax, p.ay, 1], [p.bx, p.by, -1]]) {
+      const gr = g.createRadialGradient(x, y, 0, x, y, p.r * 1.5);
+      gr.addColorStop(0, col + "55"); gr.addColorStop(0.55, col + "22"); gr.addColorStop(1, col + "00");
+      g.fillStyle = gr;
+      g.beginPath(); g.arc(x, y, p.r * 1.5, 0, 2 * PI); g.fill();
+      g.lineCap = "round";
+      for (let i = 0; i < 3; i++) {
+        const a0 = time * 2.2 * dir + i * 2.094;
+        g.strokeStyle = col; g.globalAlpha = 0.85 - i * 0.18; g.lineWidth = 4 - i;
+        g.beginPath(); g.arc(x, y, p.r - i * 9, a0, a0 + 1.7); g.stroke();
+      }
+      g.globalAlpha = 1;
+      g.strokeStyle = col + "aa"; g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, p.r, 0, 2 * PI); g.stroke();
+    }
+  });
+  g.restore();
+}
+// conveyor floor: moving chevrons along the bottom
+export function drawBelt(g, world, time) {
+  if (!world.belt) return;
+  const dir = Math.sign(world.belt) * (world.beltDir || 1);
+  const y = WB - 9;
+  g.save();
+  g.beginPath(); g.rect(WL + 70, y - 8, WR - WL - 140, 16); g.clip();
+  g.fillStyle = "rgba(255,170,80,0.10)"; g.fillRect(WL, y - 8, WR - WL, 16);
+  g.strokeStyle = "rgba(255,170,80,0.55)"; g.lineWidth = 3; g.lineCap = "round"; g.lineJoin = "round";
+  const sp = Math.abs(world.belt) * 0.6, off = ((time * sp * dir) % 30 + 30) % 30;
+  for (let x = WL - 30 + off; x < WR + 30; x += 30) {
+    g.beginPath(); g.moveTo(x - 4 * dir, y - 5); g.lineTo(x + 4 * dir, y); g.lineTo(x - 4 * dir, y + 5); g.stroke();
+  }
+  g.restore();
+}
+// spinning bars get a hub so you can see they turn
+export function drawHubs(g, world) {
+  if (!world.movers) return;
+  g.save();
+  for (const m of world.movers) {
+    if (m.kind !== "spin") continue;
+    g.fillStyle = "#121217"; g.beginPath(); g.arc(m.cx, m.cy, 9, 0, 2 * PI); g.fill();
+    g.fillStyle = "#7cff9e"; g.beginPath(); g.arc(m.cx, m.cy, 4, 0, 2 * PI); g.fill();
+  }
+  g.restore();
+}
+
+// on top of a blob: frozen shell, golden shine, bomb fuse
+export function drawBlobExtra(g, b, time) {
+  if (b.ice > 0) {
+    g.save();
+    ringAt(g, b, 1, 4);
+    g.fillStyle = "rgba(185,235,255,0.52)"; g.fill();
+    g.lineWidth = 3.2; g.strokeStyle = "rgba(235,252,255,0.95)"; g.stroke();
+    g.translate(b.cx, b.cy);
+    const r = b.rr;
+    // shine
+    g.strokeStyle = "rgba(255,255,255,0.8)"; g.lineWidth = 3; g.lineCap = "round";
+    g.beginPath(); g.arc(0, 0, r * 0.72, -2.5, -1.7); g.stroke();
+    // cracks: more hits taken = more cracks
+    const hits = b.iceMax - b.ice;
+    g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = 2;
+    const CR = [[[0.1, -0.85], [-0.05, -0.3], [0.25, 0.1]], [[-0.8, 0.3], [-0.3, 0.2], [-0.1, 0.65]], [[0.75, 0.45], [0.35, 0.3], [0.45, -0.2]]];
+    for (let k = 0; k < min(hits, CR.length); k++) {
+      g.beginPath(); CR[k].forEach(([x, y], i) => (i ? g.lineTo(x * r, y * r) : g.moveTo(x * r, y * r))); g.stroke();
+    }
+    // hits left
+    g.fillStyle = "#ffffff";
+    const n = b.ice, w = 11;
+    for (let i = 0; i < n; i++) { g.beginPath(); g.arc((i - (n - 1) / 2) * w, r * 0.55, 3.4, 0, 2 * PI); g.fill(); }
+    g.restore();
+  }
+  if (b.gold) {
+    g.save();
+    const p = 0.5 + 0.5 * sin(time * 5 + b.id);
+    ringAt(g, b, 1, 5 + p * 2);
+    g.lineWidth = 4.5; g.strokeStyle = "rgba(255,215,64," + (0.65 + 0.35 * p).toFixed(3) + ")"; g.stroke();
+    // two sparkles going round
+    for (let k = 0; k < 2; k++) {
+      const a = time * 1.8 + k * PI + b.id;
+      const rr = b.rr + 8;
+      const x = b.cx + cos(a) * rr, y = b.cy + sin(a) * rr, s = 5 + 2 * sin(time * 9 + k);
+      g.fillStyle = "#fff6c0";
+      g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * 0.3, y - s * 0.3); g.lineTo(x + s, y); g.lineTo(x + s * 0.3, y + s * 0.3);
+      g.lineTo(x, y + s); g.lineTo(x - s * 0.3, y + s * 0.3); g.lineTo(x - s, y); g.lineTo(x - s * 0.3, y - s * 0.3); g.closePath(); g.fill();
+    }
+    g.restore();
+  }
+  if (b.bomb > 0) {
+    g.save();
+    const low = b.bomb <= 3;
+    const p = 0.5 + 0.5 * sin(time * (low ? 14 : 6));
+    ringAt(g, b, 1, 4);
+    g.lineWidth = 4 + p * 2; g.strokeStyle = "rgba(255,60,80," + (0.55 + 0.45 * p).toFixed(3) + ")"; g.stroke();
+    // fuse badge (top right, stays upright)
+    const bx = b.cx + b.rr * 0.62, by = b.cy - b.rr * 0.62;
+    g.fillStyle = "#16161c"; g.beginPath(); g.arc(bx, by, 15, 0, 2 * PI); g.fill();
+    g.lineWidth = 3; g.strokeStyle = low ? "#ff3d55" : "#ff9a3c"; g.stroke();
+    // spark on top
+    const sx = bx + 9, sy = by - 13, ss = 4 + 3 * p;
+    g.fillStyle = "#ffd84a"; g.beginPath(); g.arc(sx, sy, ss, 0, 2 * PI); g.fill();
+    g.fillStyle = "#ffffff"; g.beginPath(); g.arc(sx, sy, ss * 0.45, 0, 2 * PI); g.fill();
+    g.fillStyle = low ? "#ff6b7d" : "#ffffff";
+    g.font = "900 17px " + '"Montserrat", system-ui, sans-serif';
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(String(b.bomb), bx, by + 1);
+    g.restore();
+  }
+}
+
+// lights out: the cup is dark, only lit by the row, flying blobs, merges, gold + bombs (+ a few fireflies)
+let darkCv = null;
+const FLIES = [0, 1, 2].map((i) => ({ ph: i * 2.1, sp: 0.21 + i * 0.07 }));
+export function drawDark(g, world, R, time) {
+  const W = g.canvas.width, H = g.canvas.height;
+  if (!darkCv) darkCv = document.createElement("canvas");
+  if (darkCv.width !== W || darkCv.height !== H) { darkCv.width = W; darkCv.height = H; }
+  const d = darkCv.getContext("2d");
+  d.setTransform(1, 0, 0, 1, 0, 0);
+  d.clearRect(0, 0, W, H);
+  d.setTransform(g.getTransform());
+  const deep = world.dark >= 2;
+  d.fillStyle = deep ? "rgba(3,2,10,0.975)" : "rgba(4,3,14,0.9)";
+  d.fillRect(WL, WT, WR - WL, WB - WT);
+  d.globalCompositeOperation = "destination-out";
+  // the row up top is always lit
+  const lg = d.createLinearGradient(0, WT, 0, 215);
+  lg.addColorStop(0, "rgba(0,0,0,1)"); lg.addColorStop(0.62, "rgba(0,0,0,1)"); lg.addColorStop(1, "rgba(0,0,0,0)");
+  d.fillStyle = lg; d.fillRect(WL, WT, WR - WL, 215 - WT);
+  const k = deep ? 0.8 : 1;
+  const hole = (x, y, r, a = 1) => {
+    const gr = d.createRadialGradient(x, y, r * 0.2, x, y, r);
+    gr.addColorStop(0, "rgba(0,0,0," + a + ")"); gr.addColorStop(1, "rgba(0,0,0,0)");
+    d.fillStyle = gr; d.beginPath(); d.arc(x, y, r, 0, 2 * PI); d.fill();
+  };
+  for (const b of world.blobs) {
+    if (b.onBar) continue;
+    if (b.fresh > 0) hole(b.cx, b.cy, (90 + b.rr * 1.3) * k, min(1, b.fresh / 0.8));
+    else if (b.gold) hole(b.cx, b.cy, b.rr + 34, 0.7);
+    else if (b.bomb > 0) hole(b.cx, b.cy, b.rr + 26, 0.6);
+  }
+  for (const l of R.lights) hole(l.x, l.y, l.r * k * (0.6 + 0.4 * min(1, l.t / l.life * 3)), min(1, l.t / l.life * 1.6));
+  if (!deep) for (const f of FLIES) {
+    const x = (WL + WR) / 2 + sin(time * f.sp + f.ph) * 190, y = 360 + sin(time * f.sp * 1.7 + f.ph * 2) * 140;
+    hole(x, y, 58, 0.75);
+  }
+  d.globalCompositeOperation = "source-over";
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(darkCv, 0, 0);
+  g.restore();
+  // warm glow where the light is (adds colour, not just holes)
+  g.save();
+  g.globalCompositeOperation = "lighter";
+  for (const l of R.lights) {
+    const a = 0.22 * min(1, l.t / l.life * 1.6);
+    const gr = g.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r * 0.8);
+    gr.addColorStop(0, l.col + Math.round(a * 255).toString(16).padStart(2, "0")); gr.addColorStop(1, l.col + "00");
+    g.fillStyle = gr; g.beginPath(); g.arc(l.x, l.y, l.r * 0.8, 0, 2 * PI); g.fill();
+  }
+  if (!deep) for (const f of FLIES) {
+    const x = (WL + WR) / 2 + sin(time * f.sp + f.ph) * 190, y = 360 + sin(time * f.sp * 1.7 + f.ph * 2) * 140;
+    const gr = g.createRadialGradient(x, y, 0, x, y, 14);
+    gr.addColorStop(0, "rgba(220,255,170,0.9)"); gr.addColorStop(1, "rgba(220,255,170,0)");
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, 14, 0, 2 * PI); g.fill();
+  }
+  g.restore();
+}

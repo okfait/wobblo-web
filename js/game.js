@@ -432,7 +432,8 @@ function startGame(m, n, opt) {
   closeCard();
   showMenu(false);
   showOver(false);
-  R.particles = []; R.floaters = []; R.waves = [];
+  R.particles = []; R.floaters = []; R.waves = []; R.lights = [];
+  R.ambient = m === "level" && lvl ? LV.CHAPTERS[lvl.d.chapter].color : null;
   J.reset();
   R.views.clear();
   hudKey = "";
@@ -591,6 +592,7 @@ function handleEvents() {
       joltT = 0;
     }
     R.burst(ev.x, ev.y, ev.level, pts);
+    if (world.dark) R.addLight(ev.x, ev.y, 110 + Math.min(ev.level, 12) * 12, R.palette[Math.min(ev.level, C.MAXL)] || "#ffd89a");
     mergeJuice(ev, pts);
     if (tut && tut.step === "merge" && !ev.max) {
       tut.niceText = "nice! that made a " + C.NUMS[Math.min(ev.level, C.MAXL)] + "!";
@@ -603,11 +605,21 @@ function handleEvents() {
   world.hits.length = 0;
   // level stones cracking / breaking
   for (const br of world.breaks) {
+    if (br.gold) { R.burst(br.x, br.y, 9, 0); sfx("star", 1.5, 0.55); if (world.dark) R.addLight(br.x, br.y, 150, "#ffd84a"); continue; }
+    if (br.defused) { R.burst(br.x, br.y, 4, 0); sfx("buy", 0.8, 0.8); H.buy(); continue; }
+    if (br.ice) { R.burst(br.x, br.y, br.broke ? 3 : 1, 0); sfx(br.broke ? "star" : "fold", br.broke ? 1.25 : 1.5, br.broke ? 0.6 : 0.5); continue; }
     R.burst(br.x, br.y, br.broke ? 6 : 2, 0);
     sfx("fold", br.broke ? 0.7 : 1.1, br.broke ? 1 : 0.7);
     if (br.broke) { joltA = Math.max(joltA, 6); joltT = 0; }
   }
   world.breaks.length = 0;
+  // portals: a little whoosh + light at both ends
+  for (const wp of world.warps) {
+    R.burst(wp.x, wp.y, 2, 0); R.burst(wp.x2, wp.y2, 2, 0);
+    sfx("hover", 1.3, 0.6);
+    if (world.dark) { R.addLight(wp.x, wp.y, 90, "#ff7af5", 1.2); R.addLight(wp.x2, wp.y2, 110, "#5fd8ff", 1.6); }
+  }
+  world.warps.length = 0;
   questScore();
 }
 
@@ -1092,8 +1104,11 @@ function statsText() {
     const first = c * LV.PER + 1;
     let got = 0;
     for (let i = 0; i < LV.PER; i++) got += save.levels[first + i] || 0;
+    let played = got > 0;
+    for (let i = 0; i < LV.PER; i++) if (save.lvs[first + i] && save.lvs[first + i].p) played = true;
     out.push("");
-    out.push("ch" + (c + 1) + " " + ch.name + " · " + got + "/" + LV.PER * 3 + "★");
+    out.push("ch" + (c + 1) + " " + ch.name + " · " + got + "/" + LV.PER * 3 + "★" + (played ? "" : " · not played yet"));
+    if (!played) return;
     for (let i = 0; i < LV.PER; i++) {
       const n = first + i, d = LV.get(n), st = save.levels[n] || 0, s = save.lvs[n];
       const lim = (d.limitKind === "time" ? mm(d.limit) : d.limit + "t");
@@ -1136,9 +1151,17 @@ function levelTick() {
   const d = lvl.d;
   const [h, need] = LV.progress(d, run, score);
   if (h >= need) { levelEnd(true); return; }
+  if (world.boom) { kaboom(world.boom); levelEnd(false, "kaboom!"); return; }
   if (d.limitKind === "time" && timeLeft() <= 0) { levelEnd(false, "time's up!"); return; }
   // out of throws: give the last blob a few seconds to land and merge
   if (d.limitKind === "throws" && throwsLeft() <= 0 && lvl.endT != null && run.t - lvl.endT > 3) levelEnd(false, "out of throws!");
+}
+// a bomb's fuse ran out: big bang where it was
+function kaboom(b) {
+  for (let i = 0; i < 3; i++) R.burst(b.cx + (i - 1) * 20, b.cy, 10, 0);
+  if (world.dark) R.addLight(b.cx, b.cy, 320, "#ff5a3c", 2.5);
+  joltA = 20; joltT = 0;
+  world.blobs = world.blobs.filter((o) => o !== b);
 }
 function levelEnd(won, reason) {
   const d = lvl.d;
@@ -1222,7 +1245,7 @@ function showLevelOver(won, reason, stars, coins) {
 // ran out: buy more throws / time (nothing to buy when the cup filled up)
 function levelExtras(reason) {
   const d = lvl.d;
-  if (reason === "cup full!" || lvl.buys >= LV.EXTRA_COST.length) return [];
+  if (reason === "cup full!" || reason === "kaboom!" || lvl.buys >= LV.EXTRA_COST.length) return [];
   const price = LV.EXTRA_COST[lvl.buys];
   const free = (save.tickets || 0) > 0;
   const can = free || save.coins >= price;
@@ -1257,6 +1280,9 @@ function goalTile(d, mark, foot) {
   else if (d.kind === "score") Object.assign(t, { big: fmtK(d.score), foot: "points" });
   else if (d.kind === "clear") Object.assign(t, { big: String(d.marks), foot: "blobs to clear" });
   else if (d.kind === "stones") Object.assign(t, { big: String(d.stones), foot: d.stones === 1 ? "stone to break" : "stones to break" });
+  else if (d.kind === "bombs") Object.assign(t, { big: String(d.bombsN), foot: d.bombsN === 1 ? "bomb to defuse" : "bombs to defuse" });
+  else if (d.kind === "ice") Object.assign(t, { big: String(d.iceN), foot: "frozen to thaw" });
+  else if (d.kind === "gold") Object.assign(t, { big: String(d.gold), foot: "golden merges" });
   else Object.assign(t, { big: String(d.merges), foot: "merges" });
   if (foot) t.foot = foot;
   return t;

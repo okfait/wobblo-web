@@ -269,6 +269,20 @@ export class World {
     this.shapes = null;
     this.cleared = 0;
     this.breaks = [];
+    this.warps = [];
+    // story mode extras: moving bars, portals, conveyor floor, gold / bomb / frozen blobs
+    this.movers = null;    // [{ q: obstacle index, kind: "spin"|"slide"|"lift", cx, cy, len, amp, sp, ph }]
+    this.portals = null;   // [{ ax, ay, bx, by, r }]: a FLYING blob that goes in one ring comes out the other
+    this.belt = 0;         // floor conveyor speed (+ = to the right)
+    this.beltFlip = 0;     // seconds between direction flips (0 = never)
+    this.goldP = 0;        // chance a new row blob is golden
+    this.goldGot = 0;      // golden blobs merged
+    this.bombEvery = 0;    // every N-th new row blob is a bomb (0 = none)
+    this.bombFuse = 8;     // throws a row bomb gets
+    this.defused = 0;      // bombs merged away
+    this.boom = null;      // the bomb that went off (game over)
+    this.thawed = 0;       // frozen blobs thawed
+    this.spawnN = 0;       // row blobs spawned so far
     // candidate bead pairs (rebuilt every frame)
     this.np = 0;
     this.PA = []; this.PI = []; this.PB = []; this.PJ = [];
@@ -353,6 +367,65 @@ export class World {
     b.cool = 1e9;
     bbox(b);
     return b;
+  }
+
+  // a frozen blob: can't merge until a merge right next to it cracks the ice (hp times)
+  makeIce(x, y, level, hp) {
+    const b = this.makeBlob(x, y, level, 0, 0, 0.9);
+    b.ice = hp; b.iceMax = hp;
+    bbox(b);
+    return b;
+  }
+  // a bomb blob: a normal blob with a fuse (throws). Merge it before the fuse runs out
+  makeBomb(x, y, level, fuse) {
+    const b = this.makeBlob(x, y, level, 0, 0, 0.9);
+    b.bomb = fuse; b.bombMax = fuse;
+    bbox(b);
+    return b;
+  }
+  // moving bars: updated every frame before the physics
+  moveObst() {
+    const t = this.time;
+    for (const m of this.movers) {
+      const o = this.obst[m.q];
+      if (!o) continue;
+      let x1, y1, x2, y2;
+      if (m.kind === "spin") {
+        const a = m.ph + m.sp * t;
+        const ex = cos(a) * m.len, ey = sin(a) * m.len;
+        x1 = m.cx - ex; y1 = m.cy - ey; x2 = m.cx + ex; y2 = m.cy + ey;
+      } else if (m.kind === "lift") {
+        const y = m.cy + m.amp * sin(m.ph + m.sp * t);
+        x1 = m.cx - m.len; x2 = m.cx + m.len; y1 = y2 = y;
+      } else {
+        const x = m.cx + m.amp * sin(m.ph + m.sp * t);
+        x1 = x - m.len; x2 = x + m.len; y1 = y2 = m.cy;
+      }
+      o.x1 = x1; o.y1 = y1; o.x2 = x2; o.y2 = y2;
+      o.l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+      o.minx = min(x1, x2) - o.r - BEAD - 1; o.maxx = max(x1, x2) + o.r + BEAD + 1;
+      o.miny = min(y1, y2) - o.r - BEAD - 1; o.maxy = max(y1, y2) + o.r + BEAD + 1;
+    }
+  }
+  // portals: only blobs that are still flying from a throw go through
+  warp() {
+    for (const b of this.blobs) {
+      if (b.onBar || b.stone || b.ice || !(b.fresh > 0) || b.landed) continue;
+      if (b.warpT > 0) { b.warpT -= 1 / 60; continue; }
+      for (const p of this.portals) {
+        let dx = 0, dy = 0, hit = false;
+        if (Math.hypot(b.cx - p.ax, b.cy - p.ay) < p.r) { dx = p.bx - p.ax; dy = p.by - p.ay; hit = true; }
+        else if (Math.hypot(b.cx - p.bx, b.cy - p.by) < p.r) { dx = p.ax - p.bx; dy = p.ay - p.by; hit = true; }
+        if (!hit) continue;
+        for (let i = 0; i < b.n; i++) { b.x[i] += dx; b.y[i] += dy; b.px[i] += dx; b.py[i] += dy; }
+        b.cx += dx; b.cy += dy;
+        bbox(b);
+        b.warpT = 0.7;
+        b.fresh = max(b.fresh, 0.6);
+        this.warps.push({ x: b.cx - dx, y: b.cy - dy, x2: b.cx, y2: b.cy, level: b.level });
+        break;
+      }
+    }
   }
 
   // ------------------------------------------------------------ pairs
@@ -668,6 +741,7 @@ export class World {
     const xl = WL + BEAD, xr = WR - BEAD, yt = WT + BEAD, yb = WB - BEAD;
     const wmu = this.fric != null ? C.WALL_FRICTION * this.fric : C.WALL_FRICTION;
     const obst = this.obst, nob = obst.length;
+    const belt = this.belt ? this.belt * (this.beltDir || 1) * dt : 0;
     const bumps = this.bumpers;
     const BRB = C.BR + BEAD;
     const bx1 = this.bumperX(0), bx2 = this.bumperX(1);
@@ -695,6 +769,7 @@ export class World {
           const pen = yi - yb; yi = yb;
           const s = xi - px[i];
           xi -= s * min(1, wmu * pen / (abs(s) + 1e-9));
+          if (belt) xi += belt;
         } else if (yi < yt) yi = yt;
         if (yi > CRY && (xi < CRL || xi > CRR)) {
           const ccx = xi < CRL ? CRL : CRR;
@@ -895,7 +970,7 @@ export class World {
     const gone = new Set();
     for (let p = 0; p < np; p++) {
       const A = PA[p], B = PB[p];
-      if (A !== B && A.level === B.level && !gone.has(A) && !gone.has(B) && !A.stone && !B.stone
+      if (A !== B && A.level === B.level && !gone.has(A) && !gone.has(B) && !A.stone && !B.stone && !A.ice && !B.ice
         && A.grace <= 0 && B.grace <= 0 && A.cool <= 0 && B.cool <= 0) {
         const i = PI_[p], j = PJ[p];
         const dx = A.x[i] - B.x[j], dy = A.y[i] - B.y[j];
@@ -916,7 +991,23 @@ export class World {
   crackStones(nb, A, B) {
     if (A.mark) this.cleared++;
     if (B.mark) this.cleared++;
+    if (A.gold || B.gold) { this.goldGot++; this.breaks.push({ x: nb.cx, y: nb.cy, level: nb.level, gold: true }); }
+    if (A.bomb > 0 || B.bomb > 0) { this.defused++; this.breaks.push({ x: nb.cx, y: nb.cy, level: nb.level, defused: true }); }
     for (const s of this.blobs) {
+      // a merge right next to a bomb puts its fuse out
+      if (s.bomb > 0 && !s.onBar && s !== A && s !== B && (bboxHit(s, A, 14) || bboxHit(s, B, 14) || bboxHit(s, nb, 10))) {
+        s.bomb = 0; s.flash = s.flashMax = 0.35;
+        this.defused++;
+        this.breaks.push({ x: s.cx, y: s.cy, level: s.level, defused: true });
+        continue;
+      }
+      if (s.ice > 0 && s !== A && s !== B && (bboxHit(s, A, 14) || bboxHit(s, B, 14) || bboxHit(s, nb, 10))) {
+        s.ice--;
+        s.flash = s.flashMax = 0.35;
+        if (s.ice <= 0) { s.ice = 0; s.cool = 0.25; this.thawed++; }
+        this.breaks.push({ x: s.cx, y: s.cy, level: s.level, ice: true, broke: s.ice <= 0 });
+        continue;
+      }
       if (!s.stone || s.stone <= 0) continue;
       if (!(bboxHit(s, A, 14) || bboxHit(s, B, 14) || bboxHit(s, nb, 10))) continue;
       s.stone--;
@@ -1138,6 +1229,9 @@ export class World {
     b.grace = 0.15;
     b.tx = x;
     b.infl = C.BARA[level];
+    this.spawnN++;
+    if (this.goldP && this.rnd(0, 999) < this.goldP * 1000) b.gold = 1;
+    if (this.bombEvery && this.spawnN > 2 && this.spawnN % this.bombEvery === 0) { b.bomb = this.bombFuse; b.bombMax = this.bombFuse; }
     this.slot[side < 0 ? 0 : 1] = 1;
     bbox(b);
     return b;
@@ -1203,6 +1297,14 @@ export class World {
 
   throw(b, dx, dy, speed) {
     if (!b.onBar) return;
+    // every throw burns one step off every bomb's fuse (not the one you're throwing)
+    for (const o of this.blobs) {
+      if (o.bomb > 0 && o !== b) {
+        o.bomb--;
+        o.flash = o.flashMax = 0.3;
+        if (o.bomb <= 0 && !this.boom) this.boom = o;
+      }
+    }
     b.onBar = false;
     b.sel = false;
     if (this.sel === b) this.sel = null;
@@ -1238,6 +1340,8 @@ export class World {
     this.frame++;
     this.time += dt;
     if (this.gust) this.wind = this.gust * sin(this.time * 2 * PI / 7);
+    if (this.movers) this.moveObst();
+    if (this.beltFlip) this.beltDir = Math.floor(this.time / this.beltFlip) % 2 ? -1 : 1;
     for (const b of this.blobs) bbox(b);
     this.barGather();
     this.buildPairs();
@@ -1264,6 +1368,7 @@ export class World {
     } else if (this.shoveT > 0) this.shoveT -= dt;
     this.rescue();
     this.doMerges();
+    if (this.portals) this.warp();
 
     for (const b of this.blobs) {
       b.age += dt;

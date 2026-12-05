@@ -1,7 +1,7 @@
 // Draws the Wobblo world on a canvas (ported from the Roblox Renderer: same cup, same blob look,
 // skins, merge effects + the glass shockwave). Everything is drawn in game units.
 import { C } from "./config.js";
-import { drawTwistBg, drawStoneMarks, drawMark, STONE } from "./twists.js";
+import { drawTwistBg, drawStoneMarks, drawMark, STONE, drawPortals, drawBelt, drawHubs, drawBlobExtra, drawDark } from "./twists.js";
 
 const CW = C.CW, CH = C.CH, BEAD = C.BEAD;
 const WL = C.WL, WR = C.WR, WT = C.WT, WB = C.WB;
@@ -101,7 +101,9 @@ export class Renderer {
     this.intro = null;                       // new-level drop-in animation
     this.lean = { x: 0, y: 0, r: 0, vx: 0, vy: 0, vr: 0, tx: 0, ty: 0, tr: 0 }; // cup pulled toward the aim
     this.onLand = null;
+    this.lights = [];                        // lights out levels: merges light up the cup for a moment
   }
+  addLight(x, y, r, col, life = 2.4) { this.lights.push({ x, y, r, col: col || "#ffd89a", t: life, life }); if (this.lights.length > 14) this.lights.shift(); }
 
   // new level: the cup rises in softly, the blobs pop in one after another (left to right),
   // the level name types itself in with a coloured chapter tag under it, then floats away.
@@ -153,6 +155,38 @@ export class Renderer {
   }
 
   // soft light bloom behind the cup in the chapter colour (screen space)
+  // story levels: the chapter's colour glows softly behind the cup, with motes of light drifting up
+  drawAmbient(g, dpr, dt) {
+    const col = this.ambient;
+    if (!col || this.fxOff) return;
+    const t = (this.ambT = (this.ambT || 0) + dt);
+    const [r, gg, b] = hexRgb(col);
+    const cx = (this.ox + CW * this.scale / 2) * dpr, cy = (this.oy + CH * this.scale * 0.5) * dpr;
+    const R0 = Math.max(CW, CH) * this.scale * dpr * 0.95;
+    const a = 0.11 + 0.035 * sin(t * 0.9);
+    const gr = g.createRadialGradient(cx, cy, R0 * 0.1, cx, cy, R0);
+    gr.addColorStop(0, "rgba(" + r + "," + gg + "," + b + "," + a.toFixed(3) + ")");
+    gr.addColorStop(0.55, "rgba(" + r + "," + gg + "," + b + "," + (a * 0.35).toFixed(3) + ")");
+    gr.addColorStop(1, "rgba(" + r + "," + gg + "," + b + ",0)");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, this.cv.width, this.cv.height);
+    if (this.lite) return;
+    const W = this.cv.width, H = this.cv.height;
+    if (!this.motes) this.motes = Array.from({ length: 22 }, (_, i) => ({ x: random(), y: random(), s: 0.4 + random() * 0.8, z: 1 + random() * 2.2, ph: random() * 6 }));
+    for (const m of this.motes) {
+      m.y -= dt * 0.018 * m.s;
+      if (m.y < -0.05) { m.y = 1.05; m.x = random(); }
+      const x = (m.x + 0.02 * sin(t * 0.5 + m.ph)) * W, y = m.y * H;
+      const al = 0.35 * (0.5 + 0.5 * sin(t * 1.3 + m.ph)) * min(1, m.y * 4);
+      const rr = m.z * 3 * dpr;
+      const gm = g.createRadialGradient(x, y, 0, x, y, rr);
+      gm.addColorStop(0, "rgba(" + r + "," + gg + "," + b + "," + al.toFixed(3) + ")");
+      gm.addColorStop(1, "rgba(" + r + "," + gg + "," + b + ",0)");
+      g.fillStyle = gm;
+      g.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+  }
+
   drawIntroGlow(g, dpr) {
     const I = this.intro;
     if (!I || this.fxOff || I.t > 1.1) return;
@@ -267,6 +301,7 @@ export class Renderer {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.fillStyle = this.cup.page || "#0e0e0e";
     g.fillRect(0, 0, W, H);
+    this.drawAmbient(g, dpr, dt);
     if (ui.drawSides) ui.drawSides(g, dpr);
     this.drawIntroGlow(g, dpr);
     const s = this.scale * dpr;
@@ -284,6 +319,7 @@ export class Renderer {
     this.drawCup(world, ui);
     this.tt = (this.tt || 0) + dt;
     if (world && world.obst) drawTwistBg(g, world, this.cup, this.tt);
+    if (world) { drawBelt(g, world, this.tt); drawPortals(g, world, this.tt); drawHubs(g, world); }
     if (world) {
       g.save();
       g.beginPath();
@@ -291,6 +327,10 @@ export class Renderer {
       g.clip();
       this.drawBlobs(world, ui, dt);
       g.restore();
+      for (const l of this.lights) l.t -= dt;
+      this.lights = this.lights.filter((l) => l.t > 0);
+      if (world.dark && !this.lite) drawDark(g, world, this, this.tt);
+      else if (world.dark) { g.save(); g.fillStyle = "rgba(4,3,14,0.75)"; g.fillRect(C.WL, 215, C.WR - C.WL, C.WB - 215); g.restore(); }
       this.drawDots(world, ui);
       if (ui.sel && ui.dragging) this.drawAim(ui.sel, ui.aim);
     }
@@ -313,6 +353,16 @@ export class Renderer {
     g.fillStyle = cup.rim; g.fill();
     trayPath(g, WL, WT, WR - WL, WB - WT, R, 0);
     g.fillStyle = cup.inside; g.fill();
+    if (this.ambient && !this.lite) {
+      // a little light falls into the cup from above, tinted by the chapter
+      const [r, gg, b] = hexRgb(this.ambient);
+      const lg = g.createLinearGradient(0, WT, 0, WB);
+      lg.addColorStop(0, "rgba(" + r + "," + gg + "," + b + ",0.10)");
+      lg.addColorStop(0.45, "rgba(" + r + "," + gg + "," + b + ",0.025)");
+      lg.addColorStop(1, "rgba(" + r + "," + gg + "," + b + ",0.06)");
+      trayPath(g, WL, WT, WR - WL, WB - WT, R, 0);
+      g.fillStyle = lg; g.fill();
+    }
     if (cup.art === "blackhole" && this.cupImg && this.cupImg.complete) {
       g.save();
       trayPath(g, WL, WT, WR - WL, WB - WT, R, 0);
@@ -590,6 +640,7 @@ export class Renderer {
     g.textBaseline = "middle";
     g.fillText(txt, 0, fs * 0.06);
     g.restore();
+    if (b.ice > 0 || b.gold || b.bomb > 0) drawBlobExtra(g, b, this.tt || 0);
   }
 
   fitFont(txt, bw, bh) {

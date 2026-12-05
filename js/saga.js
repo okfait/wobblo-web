@@ -117,87 +117,110 @@ export function buildMap(root, o) {
   map.style.height = H + "px";
   sc.appendChild(map);
 
-  // chapter areas: soft colour glow + scenery made of blobs
+  // chapter areas. Every chapter is its own layer (only the ones near the screen are shown: 300 levels is a lot of map)
   const chX = LV.CHAPTERS.map((ch, c) => {
     const a = c === 0 ? 0 : (G.pts[c * LV.PER - 1].x + G.pts[c * LV.PER].x) / 2;
     const b = c === LV.CHAPTERS.length - 1 ? G.W : (G.pts[(c + 1) * LV.PER - 1].x + G.pts[(c + 1) * LV.PER].x) / 2;
     return [a, b];
   });
   const gateX = LV.CHAPTERS.map((ch, c) => c === 0 ? Math.max(92, G.pts[0].x - 70) : (G.pts[c * LV.PER - 1].x + G.pts[c * LV.PER].x) / 2);
+  const chOf = (x) => { const c = chX.findIndex(([a, b]) => x >= a && x < b); return c < 0 ? (x < 0 ? 0 : LV.CHAPTERS.length - 1) : c; };
+  const layers = LV.CHAPTERS.map((ch, c) => {
+    const ly = el("div", "sgCh");
+    ly.style.cssText = `width:${G.W}px;height:${H}px;--c:${ch.color}`;
+    const far = el("div", "sgFar");
+    far.style.cssText = `width:${G.W}px;height:${H}px`;
+    ly.appendChild(far);
+    ly.far = far;
+    map.appendChild(ly);
+    return ly;
+  });
   LV.CHAPTERS.forEach((ch, c) => {
     const [a, b] = chX[c];
     const open = c * LV.PER + 1 <= cur;
     const zone = el("div", "sgZone" + (open ? "" : " off"));
     zone.style.cssText = `left:${a}px;width:${b - a}px;--c:${ch.color}`;
-    map.appendChild(zone);
-    scenery(map, G, c, a, b, palette, open, gateX);
+    layers[c].appendChild(zone);
+    // light from above: soft beams in the chapter colour
+    const r = rng(c * 131 + 5);
+    for (let k = 0; k < 2; k++) {
+      const beam = el("div", "beam" + (open ? "" : " off"));
+      beam.style.cssText = `left:${a + (b - a) * (0.2 + 0.5 * k + r() * 0.15)}px;height:${Math.round(H * 0.9)}px;animation-delay:${(-r() * 9).toFixed(2)}s;rotate:${(12 + r() * 14).toFixed(1)}deg`;
+      layers[c].appendChild(beam);
+    }
+    scenery(layers[c], G, c, a, b, palette, open, gateX);
+    // light motes drifting up through the chapter
+    for (let k = 0; k < Math.round((b - a) / 110); k++) {
+      const m = el("div", "mote" + (open ? "" : " off"));
+      const z = 3 + r() * 4;
+      m.style.cssText = `left:${a + r() * (b - a)}px;top:${H * (0.15 + r() * 0.8)}px;width:${z}px;height:${z}px;animation-delay:${(-r() * 12).toFixed(2)}s;animation-duration:${(9 + r() * 8).toFixed(2)}s`;
+      layers[c].appendChild(m);
+    }
   });
   // far layer: huge faint blobs that drift slower than the road when you swipe (depth)
-  const far = el("div", "sgFar");
-  far.style.width = G.W + "px"; far.style.height = H + "px";
   {
     const r = rng(4242);
     for (let x = 60; x < G.W; x += 150 + r() * 120) {
       const lv = 6 + Math.floor(r() * 5), d = Math.round(C.RAD[lv] * 2 * (1.3 + r() * 0.8));
-      const c = Math.max(0, chX.findIndex(([a, b]) => x >= a && x < b));
+      const c = chOf(x);
       const e = el("div", "farb");
       e.style.cssText = `left:${x - d / 2}px;top:${(r() < 0.5 ? G.lo * 0.2 : H * 0.45) + r() * H * 0.3 - d / 2}px;width:${d}px;height:${d}px;--c:${LV.CHAPTERS[c].color};animation-delay:${(-r() * 8).toFixed(2)}s`;
-      far.appendChild(e);
+      layers[c].far.appendChild(e);
     }
   }
-  map.appendChild(far);
   // goo ground along the bottom: overlapping blobs in the chapter colour
-  const ground = el("div", "sgGround");
   {
     const r = rng(99);
     for (let x = -40; x < G.W + 60; x += 46 + r() * 40) {
-      const c = Math.max(0, chX.findIndex(([a, b]) => x >= a && x < b));
+      const c = chOf(x);
       const open = c * LV.PER + 1 <= cur;
       const rad = 44 + r() * 54;
       const e = el("div", "gb" + (open ? "" : " off"));
-      e.style.cssText = `left:${x - rad}px;top:${H - rad * 0.62 - 6}px;width:${rad * 2}px;height:${rad * 2}px;--c:${LV.CHAPTERS[c === -1 ? 0 : c].color};animation-delay:${(-r() * 5).toFixed(2)}s`;
-      ground.appendChild(e);
+      e.style.cssText = `left:${x - rad}px;top:${H - rad * 0.62 - 6}px;width:${rad * 2}px;height:${rad * 2}px;--c:${LV.CHAPTERS[c].color};animation-delay:${(-r() * 5).toFixed(2)}s`;
+      layers[c].appendChild(e);
     }
   }
-  map.appendChild(ground);
 
-  // the road
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", "sgRoad");
-  svg.setAttribute("width", G.W); svg.setAttribute("height", H);
-  svg.setAttribute("viewBox", `0 0 ${G.W} ${H}`);
-  const d = pathPart(G, 0, Infinity);
-  // walked part of the road (start -> current level) gets the chapter colours
+  // the road: one svg per chapter (a single 30 000px wide one is too much for phones)
   const curS = G.pts[cur - 1].s;
-  const grad = `<linearGradient id="sgWalk" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${G.W}" y2="0">` +
-    LV.CHAPTERS.map((ch, c) => `<stop offset="${(chX[c][0] / G.W).toFixed(4)}" stop-color="${ch.color}"/><stop offset="${(chX[c][1] / G.W).toFixed(4)}" stop-color="${ch.color}"/>`).join("") + `</linearGradient>`;
-  const walked = `<defs>${grad}</defs><path d="${pathPart(G, 0, curS)}" class="walk"/>`;
-  svg.innerHTML = `<path d="${d}" class="edge"/><path d="${d}" class="base"/>${walked}<path d="${d}" class="lane"/>`;
+  const sOf = (x) => { let i = 0; while (i < G.samp.length - 1 && G.samp[i].x < x) i++; return G.samp[i].s; };
+  const svgs = LV.CHAPTERS.map((ch, c) => {
+    const [a, b] = chX[c];
+    const x0 = Math.floor(a) - 30, w = Math.ceil(b - a) + 60;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "sgRoad");
+    svg.setAttribute("width", w); svg.setAttribute("height", H);
+    svg.setAttribute("viewBox", `${x0} 0 ${w} ${H}`);
+    svg.style.left = x0 + "px";
+    const s0 = sOf(x0), s1 = sOf(x0 + w);
+    const d = pathPart(G, s0, s1);
+    const walk = curS > s0 ? `<path d="${pathPart(G, s0, Math.min(s1, curS))}" class="walk" style="stroke:${ch.color}"/>` : "";
+    svg.innerHTML = `<path d="${d}" class="edge"/><path d="${d}" class="base"/>${walk}<path d="${d}" class="lane"/>`;
+    layers[c].appendChild(svg);
+    return svg;
+  });
   // little stepping dots between levels
-  const dotsBetween = (s0, s1, lit, col) => {
+  const dotsBetween = (s0, s1, lit, col, c) => {
     const n = Math.max(1, Math.round((s1 - s0) / 30) - 1);
     for (let kk = 1; kk <= n; kk++) {
       const p = atLen(G, s0 + (s1 - s0) * kk / (n + 1));
-      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      c.setAttribute("cx", p.x.toFixed(1)); c.setAttribute("cy", p.y.toFixed(1)); c.setAttribute("r", 4.2);
-      c.setAttribute("class", lit ? "dot lit" : "dot");
-      if (lit) { c.style.fill = col; c.style.color = col; }
-      svg.appendChild(c);
+      const cc = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      cc.setAttribute("cx", p.x.toFixed(1)); cc.setAttribute("cy", p.y.toFixed(1)); cc.setAttribute("r", 4.2);
+      cc.setAttribute("class", lit ? "dot lit" : "dot");
+      if (lit) { cc.style.fill = col; cc.style.color = col; }
+      svgs[c != null ? c : chOf(p.x)].appendChild(cc);
     }
   };
-  dotsBetween(30, G.pts[0].s - 20, true, LV.CHAPTERS[0].color);
+  dotsBetween(30, G.pts[0].s - 20, true, LV.CHAPTERS[0].color, 0);
   for (let i = 0; i < G.pts.length - 1; i++) {
     const n = i + 1;
     dotsBetween(G.pts[i].s + 22, G.pts[i + 1].s - 22, n < cur, LV.CHAPTERS[Math.floor(i / LV.PER)].color);
   }
-  map.appendChild(svg);
 
   // chapter signs, in the gap between chapters, above or below the road (whichever has room)
   LV.CHAPTERS.forEach((ch, c) => {
     const first = c * LV.PER + 1;
     const x = gateX[c];
-    const ys = [roadY(G, x), roadY(G, x - 80), roadY(G, x + 80)];
-    const hi = Math.min(...ys) - 34, lo = Math.max(...ys) + 34;
     const sign = el("div", "sgSign" + (first <= cur ? "" : " off") + (H < 430 ? " mini" : ""));
     sign.style.cssText = `left:${x}px;--c:${ch.color}`;
     let got = 0;
@@ -207,7 +230,8 @@ export function buildMap(root, o) {
     sign.querySelector("b").textContent = ch.name;
     sign.querySelector("p").textContent = ch.desc;
     sign.querySelector("i span").textContent = first <= cur ? got + "/" + LV.PER * 3 : "beat level " + (first - 1);
-    map.appendChild(sign);
+    if (got === LV.PER * 3) sign.classList.add("full");
+    layers[c].appendChild(sign);
     const h = sign.offsetHeight || 110, w = (sign.offsetWidth || 164) + 8;
     // find a free spot near the gate: not on the road, not on a level (or its stars / your blob)
     const free = (sx, top) => {
@@ -239,8 +263,8 @@ export function buildMap(root, o) {
   const endX = G.W - PADR / 2 + 10, endY = roadY(G, endX);
   const fin = el("div", "sgSign fin" + (done >= LV.COUNT ? "" : " off") + (endY > G.mid - 10 ? " up" : " down"));
   fin.style.cssText = `left:${endX}px;--c:#ffcf40;` + (endY > G.mid - 10 ? `bottom:${H - endY + 30}px` : `top:${endY + 30}px`);
-  fin.innerHTML = `<img src="img/board_trophy.webp" alt=""><b>the end?</b><p>more levels coming soon</p>`;
-  map.appendChild(fin);
+  fin.innerHTML = `<img src="img/board_trophy.webp" alt=""><b>the summit</b><p>beat all ${LV.COUNT} levels</p>`;
+  layers[layers.length - 1].appendChild(fin);
 
   // level nodes (they pop in one after another, starting from where you are)
   const nodes = [];
@@ -259,8 +283,10 @@ export function buildMap(root, o) {
       if (sc.dataset.drag === "1") return;
       if (!o.onPick(n, open)) { b.classList.remove("shake"); void b.offsetWidth; b.classList.add("shake"); }
     });
-    map.appendChild(b);
+    layers[dd.chapter].appendChild(b);
     nodes[n] = b;
+    // done levels sit in a little pool of their chapter's light
+    if (st) { const gl = el("div", "snGlow" + (st === 3 ? " full" : "")); gl.style.cssText = `left:${p.x}px;top:${p.y}px;--c:${ch.color}`; layers[dd.chapter].appendChild(gl); }
   }
 
   // "you are here": your own blob, bouncing over the next level
@@ -271,6 +297,8 @@ export function buildMap(root, o) {
   try { drawPreview(cvs, o.look || {}, Math.max(1, Math.min(10, o.best || 3)), 1.25, -6); } catch (e) { /* preview is just decoration */ }
   you.appendChild(cvs);
   you.appendChild(el("i", "", ""));
+  const spot = el("div", "sgSpot");
+  you.prepend(spot);
   map.appendChild(you);
   const at = (n) => { const p = G.pts[n - 1]; return [p.x, p.y]; };
   const place = (n) => { const [x, y] = at(n); you.style.transform = `translate(${x}px, ${y}px)`; };
@@ -300,7 +328,18 @@ export function buildMap(root, o) {
   goBtn.querySelector("span").textContent = "level " + cur;
   goBtn.addEventListener("click", (e) => { e.stopPropagation(); o.onTap && o.onTap(); sc.scrollTo({ left: at(cur)[0] - sc.clientWidth / 2, behavior: "smooth" }); });
   root.appendChild(goBtn);
-  const parallax = () => { far.style.transform = `translateX(${(sc.scrollLeft * 0.45).toFixed(1)}px)`; };
+  let shownSet = "";
+  const parallax = () => {
+    const l = sc.scrollLeft, r = l + sc.clientWidth;
+    let key = "";
+    layers.forEach((ly, c) => {
+      // the far blobs drift at 45% speed, so they can come from up to ~0.8 screens away: show a margin
+      const on = chX[c][1] > l - 700 && chX[c][0] < r + 700;
+      key += on ? "1" : "0";
+      if (on) ly.far.style.transform = `translateX(${((l + sc.clientWidth / 2 - (chX[c][0] + chX[c][1]) / 2) * 0.45).toFixed(1)}px)`;
+    });
+    if (key !== shownSet) { shownSet = key; layers.forEach((ly, c) => { ly.style.display = key[c] === "1" ? "" : "none"; }); }
+  };
   sc.addEventListener("scroll", () => { setTitle(); parallax(); }, { passive: true });
 
   // mouse: drag to scroll + wheel scrolls sideways (phones just swipe)
@@ -357,10 +396,12 @@ export function buildMap(root, o) {
   return { scroller: sc };
 }
 
-// scenery per chapter, all made of faint blobs (same look as the game), kept away from the road
+// scenery per chapter, all made of faint blobs (same look as the game), kept away from the road.
+// Each chapter's theme (LV.theme) picks the look: shapes, stones, ice, gold, bombs, gears, portals, night sky ...
 function scenery(map, G, c, a, b, palette, open, gates) {
   const r = rng(c * 977 + 31);
   const H = G.H;
+  const theme = LV.theme(c);
   const add = (x, y, lv, cls, extra) => {
     const d = Math.min(120, Math.round(C.RAD[lv] * 2 * (extra && extra.k || 1)));
     const e = el("div", "deco " + (cls || "") + (open ? "" : " dim"));
@@ -368,6 +409,13 @@ function scenery(map, G, c, a, b, palette, open, gates) {
     e.style.cssText = `left:${x - d / 2}px;top:${y - d / 2}px;width:${d}px;height:${d}px;background:${palette[lv % palette.length]};` +
       `font:900 ${Math.round(d * 0.36)}px ${FONT};animation-delay:${(-r() * 6).toFixed(2)}s;` + (extra && extra.css || "");
     map.appendChild(e);
+    return e;
+  };
+  const fx = (cls, x, y, css) => {
+    const e = el("div", cls + (open ? "" : " dim"));
+    e.style.cssText = `left:${x}px;top:${y}px;animation-delay:${(-r() * 8).toFixed(2)}s;` + (css || "");
+    map.appendChild(e);
+    return e;
   };
   // spot in the empty band above or below the road
   const spot = (x, size, w = size) => {
@@ -379,13 +427,14 @@ function scenery(map, G, c, a, b, palette, open, gates) {
     if (upRoom > downRoom) return 10 + size / 2 + r() * Math.max(0, upRoom - 10);
     return bot + 70 + size / 2 + r() * Math.max(0, downRoom - 10);
   };
-  const LVS = [[0, 1, 2, 3, 1, 2], [1, 2, 3, 4], [2, 3, 4, 5], [3, 4, 5, 6], [6, 7, 8, 9], [5, 7, 9, 10, 11]][c];
+  const LVS = { basic: [0, 1, 2, 3, 1, 2], floor: [1, 2, 3, 4], cup: [2, 3, 4, 5], shape: [3, 4, 5, 6], weather: [6, 7, 8, 9], stone: [5, 7, 9, 10, 11] }[theme] || [3, 4, 5, 6, 7, 8];
   const count = Math.round((b - a) / 120);
+  const SH = (size, i) => ["border-radius:24%;", "border-radius:999px;width:" + Math.round(size * 1.7) + "px;margin-left:" + Math.round(-size * 0.35) + "px;", "border-radius:0;clip-path:polygon(50% 4%,98% 92%,2% 92%);"][i % 3];
   for (let i = 0; i < count; i++) {
     const x = a + 40 + (b - a - 80) * (i + r() * 0.8) / count;
     const lv = LVS[Math.floor(r() * LVS.length)];
     const size = C.RAD[lv] * 2;
-    if (c === 1 && i % 2 === 0) {
+    if (theme === "floor" && i % 2 === 0) {
       // pattern pile: little pyramids of blobs
       const y = spot(x, 90, 150);
       if (y == null) continue;
@@ -393,30 +442,62 @@ function scenery(map, G, c, a, b, palette, open, gates) {
       [[0, 0], [1, 0], [2, 0], [0.5, 1], [1.5, 1], [1, 2]].forEach(([cx, cy], k) => add(x + (cx - 1) * s, y + 22 - cy * (s - 6), [3, 2, 3, 1, 1, 0][k], "still"));
       continue;
     }
+    if (theme === "move" && i % 2 === 0) {
+      // gears turning
+      const z = 50 + r() * 50, y = spot(x, z);
+      if (y == null) continue;
+      fx("gear", x - z / 2, y - z / 2, `width:${z}px;height:${z}px;animation-duration:${(6 + r() * 6).toFixed(1)}s;animation-direction:${i % 4 ? "normal" : "reverse"}`);
+      continue;
+    }
+    if (theme === "portal" && i % 2 === 0) {
+      const z = 56 + r() * 40, y = spot(x, z);
+      if (y == null) continue;
+      fx("ring", x - z / 2, y - z / 2, `width:${z}px;height:${z}px;--rc:${i % 4 ? "#ff7af5" : "#5fd8ff"}`);
+      continue;
+    }
     const y = spot(x, size);
     if (y == null) continue;
-    const cls = c === 4 ? "float" : c === 5 ? "big" : "wob";
-    // chapter looks: shapes in shape shifters, grey stones in rock bottom
-    const SH = ["border-radius:24%;", "border-radius:999px;width:" + Math.round(size * 1.7) + "px;margin-left:" + Math.round(-size * 0.35) + "px;", "border-radius:0;clip-path:polygon(50% 4%,98% 92%,2% 92%);"];
-    let css = c === 3 ? SH[i % 3] : "";
-    if (c === 5 && i % 3 !== 1) css = "background:#5a5a6a;color:transparent;border-radius:38% 46% 42% 50%;";
-    add(x, y, lv, cls, { css });
+    let cls = theme === "weather" ? "float" : theme === "stone" ? "big" : "wob";
+    let css = "";
+    if (theme === "shape") css = SH(size, i);
+    if (theme === "stone" && i % 3 !== 1) css = "background:#5a5a6a;color:transparent;border-radius:38% 46% 42% 50%;";
+    if (theme === "ice") { css = "background:rgba(170,230,255,.55);color:rgba(255,255,255,.95);box-shadow:inset 0 0 0 4px rgba(235,252,255,.8),0 0 24px rgba(140,220,255,.35);"; cls = "still"; }
+    if (theme === "gold") { css = "background:radial-gradient(circle at 35% 30%,#fff3b0,#ffcf40 45%,#c98500);color:#7a4a00;box-shadow:0 0 26px rgba(255,210,64,.45);"; cls = "wob glint"; }
+    if (theme === "bomb") css = `box-shadow:0 0 0 5px rgba(255,60,80,.55),0 0 22px rgba(255,60,80,.35);`;
+    if (theme === "dark") { css = "filter:brightness(.55);box-shadow:0 0 30px color-mix(in srgb, var(--c) 40%, transparent);"; cls = "float"; }
+    if (theme === "mix" || theme === "summit") css = i % 4 === 0 ? SH(size, i) : i % 4 === 2 ? "box-shadow:0 0 0 4px rgba(235,252,255,.7);" : "";
+    const e = add(x, y, lv, cls, { css });
+    if (theme === "bomb") { const f = el("i", "fuse"); e.appendChild(f); }
   }
-  if (c === 4) {
-    // heavy rain: falling streaks
-    for (let i = 0; i < Math.round((b - a) / 40); i++) {
-      const s = el("div", "rain");
-      s.style.cssText = `left:${a + r() * (b - a)}px;animation-delay:${(-r() * 2).toFixed(2)}s;animation-duration:${(0.9 + r() * 0.7).toFixed(2)}s`;
-      map.appendChild(s);
-    }
-  }
-  if (c === 4) {
+  // weather: rain + bubbles
+  if (theme === "weather") {
+    for (let i = 0; i < Math.round((b - a) / 40); i++) fx("rain", a + r() * (b - a), -40, `animation-delay:${(-r() * 2).toFixed(2)}s;animation-duration:${(0.9 + r() * 0.7).toFixed(2)}s`);
     for (let i = 0; i < Math.round((b - a) / 70); i++) {
-      const s = el("div", "bub");
       const z = 6 + r() * 12;
-      s.style.cssText = `left:${a + r() * (b - a)}px;width:${z}px;height:${z}px;animation-delay:${(-r() * 9).toFixed(2)}s;animation-duration:${(7 + r() * 6).toFixed(2)}s`;
-      map.appendChild(s);
+      fx("bub", a + r() * (b - a), H + 20, `width:${z}px;height:${z}px;animation-delay:${(-r() * 9).toFixed(2)}s;animation-duration:${(7 + r() * 6).toFixed(2)}s;top:auto;bottom:-20px`);
     }
+  }
+  // snow for ice + the summit
+  if (theme === "ice" || theme === "summit") {
+    for (let i = 0; i < Math.round((b - a) / 30); i++) {
+      const z = 3 + r() * 5;
+      fx("snow", a + r() * (b - a), -20, `width:${z}px;height:${z}px;animation-duration:${(6 + r() * 7).toFixed(2)}s;--dx:${Math.round(-40 + r() * 80)}px`);
+    }
+  }
+  // gold: twinkles
+  if (theme === "gold") for (let i = 0; i < Math.round((b - a) / 60); i++) fx("twinkle", a + r() * (b - a), 20 + r() * (H - 120), `animation-duration:${(1.6 + r() * 2).toFixed(2)}s`);
+  // night sky: stars + a moon + fireflies
+  if (theme === "dark") {
+    for (let i = 0; i < Math.round((b - a) / 26); i++) { const z = 1.5 + r() * 2.5; fx("star2", a + r() * (b - a), 10 + r() * H * 0.55, `width:${z}px;height:${z}px;animation-duration:${(2 + r() * 4).toFixed(2)}s`); }
+    fx("moon", a + (b - a) * (0.25 + r() * 0.5), 26 + r() * 30);
+    for (let i = 0; i < Math.round((b - a) / 90); i++) fx("fly", a + r() * (b - a), H * (0.25 + r() * 0.6), `animation-duration:${(6 + r() * 6).toFixed(2)}s`);
+  }
+  // bombs: sparks drifting up
+  if (theme === "bomb") for (let i = 0; i < Math.round((b - a) / 80); i++) fx("ember", a + r() * (b - a), H - 40 - r() * 60, `animation-duration:${(4 + r() * 4).toFixed(2)}s`);
+  // conveyor: moving belts
+  if (theme === "belt") for (let i = 0; i < 3; i++) {
+    const x = a + (b - a) * (0.15 + i * 0.3), y = spot(x, 30, 200);
+    if (y != null) fx("beltDeco", x - 100, y - 12, `animation-direction:${i % 2 ? "reverse" : "normal"}`);
   }
 }
 
@@ -447,6 +528,7 @@ export function openCard(o) {
 
   const rib = el("div", "ribbon");
   rib.appendChild(el("span")).textContent = o.ribbon;
+  if (o.ribbon && o.ribbon.length >= 14) rib.classList.add("long");
   // two little blobs peeking out from behind the ribbon
   const ears = o.ears || [0, 1];
   const eL = el("div", "ear l"), eR = el("div", "ear r");

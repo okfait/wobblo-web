@@ -278,13 +278,61 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 .sgScroll::-webkit-scrollbar { display: none; }
 .sgScroll.grab { cursor: grabbing; }
 .sgMap { position: relative; overflow: hidden; }
+/* one layer per chapter (only the ones near the screen are shown) */
+.sgCh { position: absolute; left: 0; top: 0; pointer-events: none; }
+.sgCh .sn, .sgCh .sgSign { pointer-events: auto; }
+.sgCh .sgSign { pointer-events: none; }
+.sgCh .dim { opacity: .07; }
+#saga::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  background: radial-gradient(120% 90% at 50% 55%, transparent 62%, rgba(0, 0, 0, .55) 100%); }
+/* ambient light: soft beams from above, motes drifting up, light pools under beaten levels, a spotlight on you */
+.beam { position: absolute; top: -8%; width: 120px; margin-left: -60px; transform-origin: 50% 0; pointer-events: none;
+  background: linear-gradient(color-mix(in srgb, var(--c) 16%, transparent), transparent 85%); filter: blur(14px); opacity: .55; animation: beam 9s ease-in-out infinite; }
+.beam.off { opacity: .12; animation: none; }
+@keyframes beam { 0%, 100% { opacity: .25 } 50% { opacity: .7 } }
+.mote { position: absolute; border-radius: 50%; background: color-mix(in srgb, var(--c) 70%, #fff); box-shadow: 0 0 10px 2px var(--c); opacity: 0; pointer-events: none; animation: mote 12s linear infinite; }
+.mote.off { display: none; }
+@keyframes mote { 0% { opacity: 0; translate: 0 0 } 15% { opacity: .7 } 85% { opacity: .5 } 100% { opacity: 0; translate: 26px -170px } }
+.snGlow { position: absolute; width: 150px; height: 110px; margin: -50px 0 0 -75px; border-radius: 50%; pointer-events: none; z-index: 1;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 22%, transparent), transparent); }
+.snGlow.full { background: radial-gradient(closest-side, color-mix(in srgb, var(--c) 34%, transparent), transparent); }
+.sgSpot { position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, .16), rgba(255, 255, 255, .05) 55%, transparent); animation: spot 2.4s ease-in-out infinite; }
+@keyframes spot { 0%, 100% { scale: .92; opacity: .8 } 50% { scale: 1.06; opacity: 1 } }
+.sgSign.full { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 45%, transparent), 0 0 30px color-mix(in srgb, var(--c) 25%, transparent); }
+/* theme scenery */
+.gear { position: absolute; border-radius: 50%; pointer-events: none; opacity: .16; animation: gear 8s linear infinite;
+  background: radial-gradient(circle, #0b0b0b 22%, transparent 23%), repeating-conic-gradient(#7cff9e 0 14deg, transparent 14deg 30deg);
+  -webkit-mask: radial-gradient(circle, #000 64%, transparent 65%); mask: radial-gradient(circle, #000 64%, transparent 65%); }
+.gear.dim { opacity: .05; }
+@keyframes gear { to { rotate: 360deg } }
+.ring { position: absolute; border-radius: 50%; pointer-events: none; opacity: .5; border: 4px dashed var(--rc); box-shadow: 0 0 22px var(--rc), inset 0 0 18px var(--rc); animation: gear 5s linear infinite; }
+.ring.dim { opacity: .06; }
+.snow { position: absolute; border-radius: 50%; background: #e8f8ff; opacity: .5; pointer-events: none; animation: snow 9s linear infinite; }
+@keyframes snow { to { translate: var(--dx, 0) calc(100vh + 40px) } }
+.twinkle { position: absolute; width: 14px; height: 14px; pointer-events: none; background: #fff3b0; opacity: 0;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); animation: twinkle 2.4s ease-in-out infinite; }
+@keyframes twinkle { 0%, 100% { opacity: 0; scale: .3 } 50% { opacity: .8; scale: 1 } }
+.deco.glint { opacity: .3; }
+.star2 { position: absolute; border-radius: 50%; background: #fff; opacity: .5; pointer-events: none; animation: twinkle 3s ease-in-out infinite; }
+.moon { position: absolute; width: 54px; height: 54px; border-radius: 50%; pointer-events: none; opacity: .5;
+  background: radial-gradient(circle at 38% 36%, #fffbe6, #d9d2ff 60%, #a99cff); box-shadow: 0 0 40px 10px rgba(180, 170, 255, .35); }
+.moon.dim { opacity: .08; }
+.fly { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #e6ffb0; box-shadow: 0 0 12px 4px rgba(220, 255, 160, .55); pointer-events: none; animation: fly 8s ease-in-out infinite; }
+@keyframes fly { 0%, 100% { translate: 0 0; opacity: .2 } 25% { translate: 40px -30px; opacity: .9 } 50% { translate: 10px -60px; opacity: .4 } 75% { translate: -30px -20px; opacity: 1 } }
+.ember { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #ffb03a; box-shadow: 0 0 8px 2px rgba(255, 90, 60, .6); pointer-events: none; opacity: 0; animation: mote 5s linear infinite; }
+.deco .fuse { position: absolute; right: 4%; top: 2%; width: 12px; height: 12px; border-radius: 50%; background: #ffd84a; box-shadow: 0 0 12px 4px rgba(255, 140, 60, .8); animation: twinkle .7s ease-in-out infinite; }
+.beltDeco { position: absolute; width: 200px; height: 24px; border-radius: 12px; pointer-events: none; opacity: .3;
+  background: repeating-linear-gradient(90deg, #ff9f4a 0 10px, transparent 10px 26px), #2a1a0a; animation: belt 1.2s linear infinite; }
+.beltDeco.dim { opacity: .06; }
+@keyframes belt { to { background-position: 26px 0 } }
 .sgZone { position: absolute; top: 0; bottom: 0; background: radial-gradient(55% 48% at 50% 52%, color-mix(in srgb, var(--c) 10%, transparent), transparent 100%); pointer-events: none; }
 .sgZone.off { opacity: .55; }
 .sgRoad { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
 .sgRoad path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .sgRoad .edge { stroke: #000; stroke-width: 46; }
 .sgRoad .base { stroke: #191919; stroke-width: 34; }
-.sgRoad .walk { stroke: url(#sgWalk); stroke-width: 34; opacity: .3; }
+.sgRoad .walk { stroke-width: 34; opacity: .3; filter: drop-shadow(0 0 10px currentColor); }
 .sgRoad .dot { fill: #2c2c2c; }
 .sgRoad .lane { stroke: rgba(255, 255, 255, .025); stroke-width: 22; }
 .sgRoad .dot.lit { filter: drop-shadow(0 0 4px currentColor); }
@@ -376,7 +424,7 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 .sgGo.left { right: auto; left: calc(14px + env(safe-area-inset-left)); }
 .sgGo.left svg { rotate: 0deg; }
 .sgGo.show { opacity: 1; pointer-events: auto; transform: none; }
-@media (prefers-reduced-motion: reduce) { .deco, .rain, .bub, .sn.cur, .sn.cur::before, .sgYou canvas, .sgYou i { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .deco, .rain, .bub, .beam, .mote, .snow, .gear, .ring, .fly, .ember, .twinkle, .sgSpot, .sn.cur, .sn.cur::before, .sgYou canvas, .sgYou i { animation: none !important; } }
 
 /* ---------- level cards (start / complete / failed) */
 #card { position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center; padding: 30px 14px 14px;
@@ -390,6 +438,7 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 .ribbon { position: absolute; left: 50%; top: -24px; transform: translateX(-50%); z-index: 2; background: var(--c); color: #0e0e0e; font-size: 22px; height: 50px; padding: 0 28px; border-radius: 18px;
   display: flex; align-items: center; white-space: nowrap; box-shadow: 0 5px 0 color-mix(in srgb, var(--c) 50%, #000); max-width: calc(100% - 110px); }
 .ribbon span { overflow: hidden; text-overflow: ellipsis; }
+.ribbon.long { font-size: 18px; padding: 0 20px; }
 .ear { position: absolute; top: -12px; animation: earWob 2.4s ease-in-out infinite; pointer-events: none; }
 .ear canvas { display: block; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .6)); }
 .ear.l { left: -50px; rotate: -12deg; }

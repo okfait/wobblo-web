@@ -59,3 +59,16 @@
 - First-time tutorial (js/tutorial.js): finger shows drag-to-aim / let go, then a 2 + 2 = 4 merge demo, then a paused spotlight on the side sensors, then the level goal. Skippable, shown once, replay from "how to play".
 - Daily spin (js/spin.js): one free wheel spin per local day. Spinning on days in a row = the streak (the old "streak coins" are now the spin's streak bonus, no longer paid for the first game of the day). Every 7th day = golden wheel. Prizes: coins, free continues (work on continues and on extra throws/time in levels), or a random shop item you don't own.
 - Squishy shaped blobs (chapter 4): square/long/triangle blobs go a little jelly on hard throws and hard hits, and a merge melts the two into one round goo that grows into its new shape over ~1.4s and stays soft for ~3s, so it settles gently instead of snapping (js/world.js soften/roundOut, C.SHAPE_* in config.js).
+
+## Story mode v2: harder, 300 levels, more light (2026-12-05)
+- **Copy my stats**: clipboard button on the map bar copies stars + per-level stats (plays, wins, fails, quits, time, tries to first win, best used) to paste to Claude. Saves stay compatible (same save key, new `lvs` field).
+- **Harder**: every hand made level 1-60 got a bigger goal; limits are now the bot's median x 1.3 (chapter 1) down to x 1.0 (chapter 30), bosses x0.92. Old stars are kept.
+- **24 new chapters (61-300)**, each 10 levels built from the chapter's recipe (seeded, same every time):
+  tick tock (bombs: fuse = throws, merge next to them or merge them), deep freeze (frozen blobs, merge next to them to thaw),
+  gold rush (golden blobs in the row), moving parts (spinners, sliders, elevator, windmill...), lights out (dark cup, light from throws/merges, pitch black later),
+  warp zone (portals for flying blobs), conveyor (moving floor, flips later), then remixes: frozen fuses, night shift, golden storm, landslide, warp speed,
+  haunted cup, the factory, treasure vault, blizzard, demolition, party mix, blackout, rush hour, the gauntlet, nightmare, the abyss, wobblo summit.
+- New goals: defuse bombs, thaw frozen blobs, golden merges. New fail: kaboom! (no buying extra throws after a kaboom).
+- If the bot wins fewer than 60% of its runs, the level's goal is eased a step (EASE in levels_tuned.js).
+- Map: one layer per chapter (only near ones are shown), road split per chapter, light beams, drifting motes, light pools under beaten levels, a spotlight on your blob, vignette, themed scenery (ice + snow, gold + twinkles, bombs + embers, gears, portal rings, night sky + moon + fireflies, belts).
+- Levels: the chapter's colour glows behind the cup with light motes drifting up, soft tinted light inside the cup.
