@@ -13,6 +13,7 @@ const LOCK = `<svg viewBox="0 0 24 24"><path d="M7 10V8a5 5 0 0 1 10 0v2h.5A1.5 
 const CROWN = `<svg viewBox="0 0 24 24"><path d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 12H5z"/></svg>`;
 const CHECK = `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const CROSS = `<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/></svg>`;
+const CLIP = `<svg viewBox="0 0 24 24"><path d="M9 3.5h6a1 1 0 0 1 1 1V6h1.5A1.5 1.5 0 0 1 19 7.5v12a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19.5v-12A1.5 1.5 0 0 1 6.5 6H8V4.5a1 1 0 0 1 1-1zm.5 2V7h5V5.5zM8 11h8v1.8H8zm0 3.6h5.5v1.8H8z"/></svg>`;
 const ARROW = `<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 // a real Wobblo blob drawn on a small canvas (cssW x cssH)
@@ -102,7 +103,10 @@ export function buildMap(root, o) {
   const title = el("div", "sgTitle", `<b></b><small></small>`);
   const tot = el("div", "sgTot", STAR + `<span></span>`);
   tot.querySelector("span").textContent = o.total + "/" + LV.COUNT * 3;
-  bar.append(back, title, tot);
+  const stats = el("button", "sgStats", CLIP + `<span>stats</span>`);
+  stats.setAttribute("aria-label", "copy my stats");
+  stats.addEventListener("click", (e) => { e.stopPropagation(); o.onStats && o.onStats(); });
+  bar.append(back, title, stats, tot);
 
   const sc = el("div", "sgScroll");
   root.append(bar, sc);

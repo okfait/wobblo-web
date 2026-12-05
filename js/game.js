@@ -30,7 +30,7 @@ function freshSave() {
     best: { blobs: 0, empty: 0, daily: 0 }, totals: { games: 0, merges: 0, top: 0, time: 0 },
     fastest: [], q: {}, streak: { day: 0, last: -1 }, daily: { day: -1, score: 0, played: false },
     set: { vol: 100, perf: "auto", fx: true, shake: true, fps: false, vib: true }, tut: false, levels: {},
-    spin: { day: -1 }, tickets: 0,
+    spin: { day: -1 }, tickets: 0, lvs: {}, lvSince: 0,
   };
 }
 let save = freshSave();
@@ -44,6 +44,7 @@ try {
     save.totals = Object.assign(freshSave().totals, d.totals || {});
     save.equip = Object.assign({ ...S.DEFAULT }, d.equip || {});
     save.levels = Object.assign({}, d.levels || {});
+    save.lvs = Object.assign({}, d.lvs || {});
   }
 } catch (e) { /* private mode etc: plays without saving */ }
 let saveT = null;
@@ -401,6 +402,8 @@ function newRun() {
 }
 
 function startGame(m, n, opt) {
+  // leaving a level that was still going (restart / another level / another mode) = a quit
+  if (mode === "level" && lvl && gameActive && run) { lvFlush(); lvStat(lvl.d.n).q++; }
   mode = m;
   tutEnd(false);
   world = new World();
@@ -408,8 +411,11 @@ function startGame(m, n, opt) {
   lvl = null;
   if (m === "level") {
     const d = LV.get(n);
-    lvl = { d, extra: 0, buys: 0, endT: null, won: false };
+    lvl = { d, extra: 0, buys: 0, endT: null, won: false, tf: 0, failed: false };
     LV.setup(world, d);
+    lvStat(n).p++;
+    if (!save.lvSince) save.lvSince = Date.now();
+    store();
   } else if (m === "daily") {
     const day = D.today();
     dailyInfo = D.info(day);
@@ -1061,6 +1067,68 @@ function updateDailyHud() {
   $("dailyLine").textContent = line;
 }
 
+// ------------------------------------------------------------------ level stats (per level, for "copy my stats")
+// p = plays, w = wins, f = fails, cf = fails by full cup, q = quits, t = seconds played (level clock),
+// fw = tries it took to first win, bu = fewest throws/seconds used on a win, lu = used on the last win,
+// ls = stars last win, bs = best stars since tracking, ex = extras bought
+function lvStat(n) { return (save.lvs[n] ||= { p: 0, w: 0, f: 0, q: 0, t: 0 }); }
+function lvFlush() {
+  if (mode !== "level" || !lvl || !run) return;
+  const s = lvStat(lvl.d.n);
+  s.t = Math.round((s.t + (run.t - lvl.tf)) * 10) / 10;
+  lvl.tf = run.t;
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden && state === "play") { lvFlush(); store(true); } });
+function statsText() {
+  const mm = (v) => Math.floor(v / 60) + ":" + String(Math.round(v % 60)).padStart(2, "0");
+  const day = (t) => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const out = [];
+  out.push("wobblo story stats · copied " + day(Date.now()) + " " + new Date().toTimeString().slice(0, 5));
+  out.push("levels done " + levelsDone() + "/" + LV.COUNT + " · stars " + starsTotal() + "/" + LV.COUNT * 3 + " · map v" + LV.VERSION);
+  out.push("all modes: games " + save.totals.games + " · merges " + save.totals.merges + " · played " + mm(save.totals.time) + " · biggest blob " + C.NUMS[save.bestLevel]);
+  out.push(save.lvSince ? "detailed stats tracked since " + day(save.lvSince) + " (older wins only have stars)" : "detailed stats: none yet (tracking starts with your next level)");
+  out.push("format: L# ★stars [limit] | plays/wins/fails(cup full)/quits | time played | tries to 1st win | best used | extras");
+  LV.CHAPTERS.forEach((ch, c) => {
+    const first = c * LV.PER + 1;
+    let got = 0;
+    for (let i = 0; i < LV.PER; i++) got += save.levels[first + i] || 0;
+    out.push("");
+    out.push("ch" + (c + 1) + " " + ch.name + " · " + got + "/" + LV.PER * 3 + "★");
+    for (let i = 0; i < LV.PER; i++) {
+      const n = first + i, d = LV.get(n), st = save.levels[n] || 0, s = save.lvs[n];
+      const lim = (d.limitKind === "time" ? mm(d.limit) : d.limit + "t");
+      let line = "L" + n + (d.boss ? "B" : "") + " ★" + st + " [" + lim + "]";
+      if (s && s.p) {
+        const u = (v) => v == null ? "-" : d.limitKind === "time" ? mm(v) : v + "t";
+        line += " | " + s.p + "/" + s.w + "/" + s.f + (s.cf ? "(" + s.cf + ")" : "") + "/" + s.q + " | " + mm(s.t) + " | " + (s.fw || "-") + " | " + u(s.bu) + (s.ex ? " | ex" + s.ex : "");
+      }
+      out.push(line);
+    }
+  });
+  return out.join("\n");
+}
+async function copyStats() {
+  const txt = statsText();
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) { /* older browsers: try the old way */ }
+  const ta = document.createElement("textarea");
+  ta.className = "statsBox notranslate"; ta.readOnly = true; ta.value = txt;
+  if (!ok) {
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+  }
+  H.tap();
+  openCard({
+    color: "#3ec5ff", ribbon: ok ? "copied!" : "copy this", noStars: true, look: look(), ears: [3, 4], cls: "statsCard",
+    line: ok ? "now paste it in the chat with claude" : "hold the text, select all, copy",
+    extra: [ta],
+    buttons: [mkPill("done", () => closeCard())],
+    onClose: () => { sfx("back"); closeCard(); },
+  });
+  if (ok) sfx("buy");
+}
+
 // ------------------------------------------------------------------ levels
 function throwsLeft() { return lvl.d.limit + lvl.extra - run.throws; }
 function timeLeft() { return lvl.d.limit + lvl.extra - run.t; }
@@ -1079,6 +1147,8 @@ function levelEnd(won, reason) {
   ui.sel = null; ui.dragging = false;
   if (tut) tutEnd(tut.step !== "wait" && tut.step !== "aim");
   endRunStats();
+  lvFlush();
+  const ls = lvStat(d.n);
   save.bestLevel = Math.max(save.bestLevel, world.best);
   let coins = 0, stars = 0, newStars = 0;
   if (won) {
@@ -1091,8 +1161,18 @@ function levelEnd(won, reason) {
     coins += newStars * 15;
     save.levels[d.n] = Math.max(had, stars);
     save.coins += coins;
+    // stats: what this win took
+    const used = d.limitKind === "time" ? Math.round(run.t) : run.throws;
+    ls.w++;
+    if (!ls.fw) ls.fw = ls.p; // tries it took to win it the first time (since tracking started)
+    ls.lu = used; ls.ls = stars;
+    if (lvl.extra === 0 && (ls.bu == null || used < ls.bu)) ls.bu = used;
+    ls.bs = Math.max(ls.bs || 0, stars);
     sfx("win"); H.win();
-  } else overScare();
+  } else {
+    if (!lvl.failed) { lvl.failed = true; ls.f++; if (reason === "cup full!") ls.cf = (ls.cf || 0) + 1; }
+    overScare();
+  }
   store(true);
   refreshChips();
   $("daily").style.display = "none";
@@ -1155,6 +1235,7 @@ function levelExtras(reason) {
     }
     store(true); refreshChips(); sfx("buy"); H.buy();
     lvl.buys++;
+    lvStat(d.n).ex = (lvStat(d.n).ex || 0) + 1;
     lvl.extra += d.limitKind === "time" ? LV.EXTRA.time : LV.EXTRA.throws;
     lvl.endT = null;
     hudKey = "";
@@ -1215,6 +1296,7 @@ function showMap() {
       return true;
     },
     onBack: () => { unlockAudio(); sfx("back"); view("main"); },
+    onStats: () => { unlockAudio(); sfx("click"); copyStats(); },
     onTap: () => { unlockAudio(); sfx("click"); H.tap(); },
     onHop: () => { if (then && curView === "levels" && $("menu").classList.contains("show")) setTimeout(then, 350); },
   });

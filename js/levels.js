@@ -18,6 +18,7 @@ LV.CHAPTERS = [
   { name: "rock bottom", color: "#ffcf40", desc: "stones that crack when you merge next to them" },
 ];
 LV.PER = 10;
+LV.VERSION = 1; // bump when the level list / limits change (shows up in "copy my stats")
 LV.COUNT = LV.CHAPTERS.length * LV.PER;
 
 // floor layouts (rows of blob levels, 0 = a "1"; a second row sits on top of the first)
