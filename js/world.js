@@ -297,6 +297,7 @@ export class World {
       flash: 0, flashMax: 1, ignore: {}, driveT: 0, dvx: 0, dvy: 0, calm: 0,
       tx: x, speed: 0, lastSpeed: 0, dirty: true, slack: C.SKIN_SLACK,
       lowT: 0, band: null, sel: false,
+      soft: 0, softT: 0, softDur: 0, softPeak: 0, round: 0, roundT: 0, roundDur: 0,
     };
     this.nextId++;
     b.alpha = C.SQUISH * b.A0 * Math.pow(spc / C.SPACING, C.SPACING_AIR);
@@ -325,7 +326,22 @@ export class World {
 
   setShape(b, kind, stiff) {
     const o = shapeOffsets(kind, b.n);
-    b.shape = kind; b.sx = o.sx; b.sy = o.sy; b.shapeK = o.k; b.shapeStiff = stiff || 0.05;
+    b.shape = kind; b.sx = o.sx; b.sy = o.sy; b.shapeK = o.k; b.shapeStiff = stiff || C.SHAPE_STIFF;
+  }
+
+  // shaped blobs go jelly for a moment (hard hits, hard throws, right after a merge):
+  // amt 0..1 = how soft (1 = barely holds its shape), dur = seconds to firm up again
+  soften(b, amt, dur) {
+    if (!b.shape || b.stone || b.onBar) return;
+    amt = min(1, amt);
+    if (amt < b.soft) return;
+    b.softPeak = amt; b.soft = amt; b.softT = dur; b.softDur = dur;
+  }
+
+  // a fresh merge starts out as a plain round blob and grows into its shape over dur seconds
+  roundOut(b, dur) {
+    if (!b.shape || b.stone || b.onBar) return;
+    b.roundPeak = C.SHAPE_MERGE_ROUNDNESS; b.round = b.roundPeak; b.roundT = dur; b.roundDur = dur;
   }
 
   // a stone: never merges, cracks when a merge happens right next to it
@@ -523,7 +539,7 @@ export class World {
         const th = atan2(sc, sd), cs = cos(th), sn = sin(th);
         const shp = b.shape && !b.onBar;
         const r = sqrt(max(area(b), 1) / PI / (shp ? b.shapeK : 1));
-        const k = C.FLY_SPRING * fly * dt;
+        const k = C.FLY_SPRING * fly * dt * (shp ? 1 - 0.85 * b.soft : 1);
         for (let i = 0; i < n; i++) {
           const rx = (shp ? b.sx[i] : ux[i]) * r, ry = (shp ? b.sy[i] : uy[i]) * r;
           vx[i] += (cx + rx * cs - ry * sn - x[i]) * k;
@@ -783,11 +799,37 @@ export class World {
     }
     const th = atan2(sc, sd), cs = cos(th), sn = sin(th);
     const r = b.rr * b.g * sqrt(max(0.2, b.infl / b.shapeK));
-    const k = b.shapeStiff;
+    const soft = b.soft, rnd = b.round;
+    // while it grows into its shape: the round target (same fit as a round blob) blended in
+    let rcs = 0, rsn = 0, rr = 0;
+    if (rnd > 0.001) {
+      const ux = b.ux, uy = b.uy;
+      let qd = 0, qc = 0;
+      for (let i = 0; i < n; i++) {
+        const qx = x[i] - cx, qy = y[i] - cy;
+        qd += ux[i] * qx + uy[i] * qy;
+        qc += ux[i] * qy - uy[i] * qx;
+      }
+      const t2 = atan2(qc, qd);
+      rcs = cos(t2); rsn = sin(t2);
+      rr = b.rr * b.g * sqrt(max(0.2, b.infl));
+    }
+    // soft = jelly: the pull drops a lot (geometric, so the wobble slows down smoothly) and
+    // each bead can only be tugged a little per step, so a shape never snaps or shoves neighbours
+    const k = soft > 0.001 ? b.shapeStiff * Math.pow(C.SHAPE_SOFT_MIN, soft) : b.shapeStiff;
+    const cap = soft > 0.001 ? C.SHAPE_SOFT_CAP : 1e9, cap2 = cap * cap;
     for (let i = 0; i < n; i++) {
       const rx = sx[i] * r, ry = sy[i] * r;
-      x[i] += (cx + rx * cs - ry * sn - x[i]) * k;
-      y[i] += (cy + rx * sn + ry * cs - y[i]) * k;
+      let tx = cx + rx * cs - ry * sn, ty = cy + rx * sn + ry * cs;
+      if (rnd > 0.001) {
+        const ox = b.ux[i] * rr, oy = b.uy[i] * rr;
+        tx += (cx + ox * rcs - oy * rsn - tx) * rnd;
+        ty += (cy + ox * rsn + oy * rcs - ty) * rnd;
+      }
+      let dx = (tx - x[i]) * k, dy = (ty - y[i]) * k;
+      const dd = dx * dx + dy * dy;
+      if (dd > cap2) { const s = cap / sqrt(dd); dx *= s; dy *= s; }
+      x[i] += dx; y[i] += dy;
     }
   }
 
@@ -1068,6 +1110,7 @@ export class World {
         this.rowMorph(nb);
       }
     }
+    if (!bar) { this.soften(nb, C.SHAPE_MERGE_SOFTNESS, C.SHAPE_MERGE_SOFT); this.roundOut(nb, C.SHAPE_MERGE_ROUND); }
     this.crackStones(nb, A, B);
     this.events.push({ x, y, level: L, max: false });
   }
@@ -1187,6 +1230,7 @@ export class World {
     b.driveT = 0.12;
     b.air = 1; b.landed = false;
     b.dirty = true;
+    if (b.shape && speed > C.SHAPE_THROW_SOFT) this.soften(b, (speed - C.SHAPE_THROW_SOFT) / 500, 0.4);
   }
 
   // ------------------------------------------------------------ frame
@@ -1289,6 +1333,19 @@ export class World {
       const [mx, my] = meanVel(b);
       const sp = sqrt(mx * mx + my * my);
       if (!b.onBar && b.age > 0.2 && b.lastSpeed - sp > 110) this.hits.push({ x: b.cx, y: b.cy, level: b.level, s: b.lastSpeed - sp });
+      if (b.shape && b.age > 0.1 && b.lastSpeed - sp > C.SHAPE_HIT_SOFT) this.soften(b, 0.3 + (b.lastSpeed - sp - C.SHAPE_HIT_SOFT) / 550, 0.55);
+      if (b.softT > 0) {
+        b.softT -= dt;
+        // stays fully soft for the first 30%, then firms up smoothly
+        const e = max(0, min(1, b.softT / (b.softDur * 0.7)));
+        b.soft = b.softPeak * e * e * (3 - 2 * e);
+        if (b.softT <= 0) b.soft = 0;
+      }
+      if (b.roundT > 0) {
+        b.roundT -= dt;
+        const e = max(0, min(1, b.roundT / (b.roundDur * 0.75)));
+        b.round = b.roundT > 0 ? b.roundPeak * e * e * (3 - 2 * e) : 0;
+      }
       b.lastSpeed = sp;
       let wob = 0;
       for (let i = 0; i < b.n; i += 3) wob += abs(b.vx[i]) + abs(b.vy[i]);

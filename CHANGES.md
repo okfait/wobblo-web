@@ -58,3 +58,4 @@
 ## Web-only extras (Dec 2026)
 - First-time tutorial (js/tutorial.js): finger shows drag-to-aim / let go, then a 2 + 2 = 4 merge demo, then a paused spotlight on the side sensors, then the level goal. Skippable, shown once, replay from "how to play".
 - Daily spin (js/spin.js): one free wheel spin per local day. Spinning on days in a row = the streak (the old "streak coins" are now the spin's streak bonus, no longer paid for the first game of the day). Every 7th day = golden wheel. Prizes: coins, free continues (work on continues and on extra throws/time in levels), or a random shop item you don't own.
+- Squishy shaped blobs (chapter 4): square/long/triangle blobs go a little jelly on hard throws and hard hits, and a merge melts the two into one round goo that grows into its new shape over ~1.4s and stays soft for ~3s, so it settles gently instead of snapping (js/world.js soften/roundOut, C.SHAPE_* in config.js).

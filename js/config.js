@@ -61,6 +61,16 @@ C.AIR_DAMP = 0.08;
 C.MAX_SPEED = 1500;
 C.BORN_CAP = 0.7;
 C.MELT_SPEED = 5;
+// shaped blobs (chapter 4): how hard they hold their shape, and how jelly they go
+C.SHAPE_STIFF = 0.05;        // pull per small step when firm
+C.SHAPE_SOFT_MIN = 0.05;     // fully soft = this much of the firm pull
+C.SHAPE_SOFT_CAP = 1.2;      // max tug per bead per small step while soft (px)
+C.SHAPE_MERGE_SOFT = 3;      // seconds a fresh merge stays soft
+C.SHAPE_MERGE_SOFTNESS = 0.7; // how soft (0..1) a fresh merge starts
+C.SHAPE_MERGE_ROUND = 1.4;   // seconds a fresh merge takes to grow from roundish into its shape
+C.SHAPE_MERGE_ROUNDNESS = 1; // how round (0..1) a fresh merge starts
+C.SHAPE_THROW_SOFT = 380;    // throws faster than this squish a bit
+C.SHAPE_HIT_SOFT = 150;      // speed lost in one frame that counts as a hard hit
 C.POP = 1.1;
 C.POP_TIME = 0.14;
 
