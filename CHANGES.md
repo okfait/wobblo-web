@@ -54,3 +54,7 @@
 - Level cards list what's special as chips (cup, shapes, weather, stones). Map scenery matches the new chapters
 - Limits re-tuned: a bot played every level 8 times; limit = 75th percentile x a factor that gets tighter each chapter (bosses tighter)
 
+
+## Web-only extras (Dec 2026)
+- First-time tutorial (js/tutorial.js): finger shows drag-to-aim / let go, then a 2 + 2 = 4 merge demo, then a paused spotlight on the side sensors, then the level goal. Skippable, shown once, replay from "how to play".
+- Daily spin (js/spin.js): one free wheel spin per local day. Spinning on days in a row = the streak (the old "streak coins" are now the spin's streak bonus, no longer paid for the first game of the day). Every 7th day = golden wheel. Prizes: coins, free continues (work on continues and on extra throws/time in levels), or a random shop item you don't own.

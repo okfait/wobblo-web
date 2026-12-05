@@ -487,3 +487,85 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
   background: radial-gradient(ellipse at center, rgba(228,28,64,0.18) 0%, rgba(228,28,64,0.55) 55%, rgba(120,0,20,0.85) 100%); }
 #scare.on { animation: scare 1.8s ease-out forwards; }
 @keyframes scare { 0% { opacity: 0; } 6% { opacity: 1; } 22% { opacity: 0.7; } 100% { opacity: 0; } }
+
+/* ---------- first-time tutorial (js/tutorial.js) */
+#tut { position: fixed; inset: 0; z-index: 18; display: none; pointer-events: none; }
+#tut.show { display: block; }
+.tutCv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.tutHand { position: absolute; left: 0; top: 0; width: 88px; height: 88px; transform-origin: 55% 75%; pointer-events: none; opacity: 0;
+  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .55)); will-change: transform, opacity; }
+.tutBub { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(320px, 86vw); display: flex; flex-direction: column; align-items: center; gap: 10px;
+  background: rgba(20, 20, 20, .94); border-radius: 24px; padding: 13px 18px 14px; color: #ececec; font-size: 16px; line-height: 1.3; text-align: center; pointer-events: none;
+  box-shadow: inset 0 0 0 2px rgba(92, 240, 58, .32), 0 5px 0 #000, 0 14px 40px rgba(0, 0, 0, .5); }
+.tutBub.pop { animation: tutPop .42s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes tutPop { from { transform: translateX(-50%) translateY(14px) scale(.7); opacity: 0 } }
+.tutBtn { pointer-events: auto; height: 46px; min-width: 150px; padding: 0 22px; border-radius: 23px; background: var(--green); color: #0d0d0d; font-size: 18px; box-shadow: 0 4px 0 #2f8f1a; }
+.tutBtn:active { transform: translateY(3px); box-shadow: 0 1px 0 #2f8f1a; }
+.tutSkip { position: absolute; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom)); transform: translateX(-50%); pointer-events: auto; height: 36px; padding: 0 16px; border-radius: 18px;
+  background: #1d1d1d; color: #9a9a9a; font-size: 13px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06), 0 3px 0 #000; }
+.tutDemo { position: relative; width: 190px; height: 58px; }
+.tutDemo i { position: absolute; top: 50%; display: block; }
+.tutDemo canvas { display: block; }
+.tutDemo .dA { left: 18px; margin-top: -20px; animation: dA 2.4s ease-in-out infinite; }
+.tutDemo .dB { right: 18px; margin-top: -20px; animation: dB 2.4s ease-in-out infinite; }
+.tutDemo .dC { left: 50%; margin: -25px 0 0 -29px; animation: dC 2.4s ease-in-out infinite; }
+.tutDemo .dP { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -54%); font-size: 22px; color: #8a8a8a; animation: dP 2.4s ease-in-out infinite; }
+@keyframes dA { 0%, 18% { transform: none; opacity: 1 } 46% { transform: translateX(46px) scale(1.05, .9); opacity: 1 } 52% { transform: translateX(50px) scale(.4); opacity: 0 } 92% { transform: translateX(0) scale(.6); opacity: 0 } 100% { transform: none; opacity: 1 } }
+@keyframes dB { 0%, 18% { transform: none; opacity: 1 } 46% { transform: translateX(-46px) scale(1.05, .9); opacity: 1 } 52% { transform: translateX(-50px) scale(.4); opacity: 0 } 92% { transform: translateX(0) scale(.6); opacity: 0 } 100% { transform: none; opacity: 1 } }
+@keyframes dC { 0%, 49% { transform: scale(0); opacity: 0 } 58% { transform: scale(1.25, .85); opacity: 1 } 66% { transform: scale(.92, 1.08) } 74%, 86% { transform: none; opacity: 1 } 94%, 100% { transform: scale(.5); opacity: 0 } }
+@keyframes dP { 0%, 25% { opacity: 1 } 38%, 92% { opacity: 0 } 100% { opacity: 1 } }
+
+/* free continues (from the daily spin) on continue / extra throws buttons */
+.cost.free { color: var(--green); }
+.cost.free small { font-size: 12px; opacity: .8; }
+#contBtns .pill.freeC { padding-left: 58px; padding-right: 88px; }
+
+/* ---------- daily spin card */
+.pill.spinPill.ready img.r { animation: flameWob 1.4s ease-in-out infinite; }
+@keyframes flameWob { 0%, 100% { transform: translateY(-50%) rotate(6deg) scale(1) } 50% { transform: translateY(-54%) rotate(-4deg) scale(1.1) } }
+.pill.spinPill .dot { animation: dotBob 1.2s ease-in-out infinite; }
+@keyframes dotBob { 50% { transform: translateY(-3px) scale(1.1) } }
+#card.spinCard .cbox { gap: 8px; }
+#card.spinCard.golden .cbox { box-shadow: inset 0 0 0 2px rgba(255, 207, 64, .7), 0 8px 0 #000, 0 0 60px rgba(255, 207, 64, .18), 0 30px 80px rgba(0, 0, 0, .7); }
+.streak { display: flex; justify-content: center; gap: 5px; padding: 2px 0 0; }
+.sd { width: 38px; display: flex; flex-direction: column; align-items: center; gap: 3px; animation: starPop .45s cubic-bezier(.2, 1.8, .4, 1) both; }
+.sd i { width: 34px; height: 34px; border-radius: 50%; background: #1a1a1a; color: #5a5a5a; font-style: normal; font-size: 15px; display: flex; align-items: center; justify-content: center;
+  box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .45), 0 3px 0 #000; }
+.sd i svg { width: 20px; height: 20px; color: #4a4a4a; }
+.sd small { font-size: 10px; color: #6a6a6a; font-weight: 800; }
+.sd.got i { background: color-mix(in srgb, var(--cc) 55%, #111); color: #fff; }
+.sd.got small { color: #8a8a8a; }
+.sd.now i { background: var(--cc); color: #111; animation: sdNow 1.2s ease-in-out infinite; }
+.sd.now small { color: var(--gold); }
+.sd.g i { box-shadow: inset 0 0 0 3px rgba(0, 0, 0, .45), 0 0 0 2px rgba(255, 207, 64, .55), 0 3px 0 #000; }
+.sd.g i svg { color: var(--gold); }
+.sd.g.now i, .sd.g.got i { background: var(--gold); }
+.sd.g.now i svg, .sd.g.got i svg { color: #fff6c2; }
+.sd.g small { color: var(--gold); }
+@keyframes sdNow { 0%, 100% { scale: 1 } 50% { scale: 1.14 } }
+.wheelBox { position: relative; display: flex; justify-content: center; padding-top: 16px; }
+.wheel { position: relative; flex-shrink: 0; }
+.wDisc { display: block; border-radius: 50%; box-shadow: 0 6px 0 #000; will-change: transform; }
+.wheel.gold .wDisc { box-shadow: 0 6px 0 #000, 0 0 34px rgba(255, 207, 64, .4); }
+.wHub { position: absolute; left: 50%; top: 50%; width: 24%; height: 24%; margin: -12% 0 0 -12%; border-radius: 50%; background: var(--hc);
+  background-image: radial-gradient(circle at 36% 46%, #111 0 8%, transparent 9%), radial-gradient(circle at 64% 46%, #111 0 8%, transparent 9%),
+    radial-gradient(ellipse 22% 12% at 50% 66%, #111 0 60%, transparent 66%), radial-gradient(ellipse 18% 10% at 30% 24%, rgba(255, 255, 255, .45) 0 70%, transparent 75%);
+  box-shadow: inset 0 0 0 4px rgba(0, 0, 0, .35), 0 0 0 4px #000, 0 4px 0 4px #000; animation: hubWob 2.4s ease-in-out infinite; pointer-events: none; }
+@keyframes hubWob { 0%, 100% { scale: 1 1 } 50% { scale: 1.07 .93 } }
+.wPtr { position: absolute; left: 50%; top: -18px; width: 36px; height: 47px; transform: translateX(-50%); transform-origin: 50% 32%; z-index: 2; color: #ff5d8f;
+  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .6)); pointer-events: none; }
+.wheel.gold .wPtr { color: var(--gold); }
+.wPtr svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.wheel.won { animation: wheelWon .55s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes wheelWon { 30% { scale: 1.06 } }
+.spinLine.hide { display: none; }
+.spinRes { position: absolute; left: 4px; right: 4px; bottom: -4px; }
+.spinRes .crow { background: #1c1c1c; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cc) 35%, transparent), 0 5px 0 #000, 0 10px 30px rgba(0, 0, 0, .7); }
+.spinRes .crow.pop { animation: rowIn .45s cubic-bezier(.2, 1.6, .4, 1) both; }
+.spinRes .crow.jack span { color: var(--gold); }
+.spinRes .crow small { color: var(--gold); }
+.spinRes .crow em { display: block; font-style: normal; font-size: 11px; color: #8a8a8a; font-weight: 800; margin-top: 2px; }
+.spinRes .crow canvas.ipv { width: 62px; height: 36px; border-radius: 10px; flex-shrink: 0; }
+.cbtns .pill.busy { pointer-events: none; opacity: .75; }
+.cbtns .pill.wait { color: #8a8a8a; font-size: 17px; padding: 6px 18px; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tutBub.pop, .sd, .sd.now i, .wHub, .wheel.won, .spinRes .crow.pop, .tutDemo * { animation: none !important; } }

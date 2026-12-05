@@ -434,7 +434,7 @@ export function openCard(o) {
   if (!cardEl) { cardEl = el("div"); cardEl.id = "card"; document.body.appendChild(cardEl); }
   clearTimeout(cardT);
   cardEl.innerHTML = "";
-  cardEl.className = "show" + (o.fail ? " fail" : "") + (o.win ? " win" : "");
+  cardEl.className = "show" + (o.fail ? " fail" : "") + (o.win ? " win" : "") + (o.cls ? " " + o.cls : "");
   const box = el("div", "cbox");
   box.style.setProperty("--c", o.ribbonColor || o.color);
   box.style.setProperty("--cc", o.color);
@@ -464,7 +464,7 @@ export function openCard(o) {
     stars.appendChild(s);
     return s;
   });
-  box.appendChild(stars);
+  if (!o.noStars) box.appendChild(stars);
   if (o.starsAnim) sEls.forEach((s, i) => {
     if (i >= o.starsAnim) return;
     setTimeout(() => {

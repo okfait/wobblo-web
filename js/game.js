@@ -9,7 +9,9 @@ import { D } from "./daily.js";
 import { LV } from "./levels.js";
 import { sfx, unlockAudio, setVolume, mergeSfx, MERGE_TEMPO } from "./sound.js";
 import { Juice } from "./juice.js";
-import { buildMap, openCard, closeCard, blobCanvas } from "./saga.js";
+import { buildMap, openCard, closeCard, blobCanvas, cardOpen } from "./saga.js";
+import { Tut } from "./tutorial.js";
+import { SP, makeWheel } from "./spin.js";
 import { ghostOut, stagger } from "./fx.js";
 import { LANG, setLang, tr } from "./i18n.js";
 import { H, setHaptics } from "./haptics.js";
@@ -28,6 +30,7 @@ function freshSave() {
     best: { blobs: 0, empty: 0, daily: 0 }, totals: { games: 0, merges: 0, top: 0, time: 0 },
     fastest: [], q: {}, streak: { day: 0, last: -1 }, daily: { day: -1, score: 0, played: false },
     set: { vol: 100, perf: "auto", fx: true, shake: true, fps: false, vib: true }, tut: false, levels: {},
+    spin: { day: -1 }, tickets: 0,
   };
 }
 let save = freshSave();
@@ -233,13 +236,14 @@ function refreshMenuCoins() {
 // claimed coins: they burst out of the reward, hang for a moment, then get pulled into the coin pill
 // like a magnet (faster and faster), and the counter ticks up as each one lands
 let coinHold = 0;
-function coinFly(fromEl, amount, n) {
+// held = the coins are already in coinHold (added when they were won)
+function coinFly(fromEl, amount, n, held) {
   const chip = $("menuCoins");
   const fr = fromEl.getBoundingClientRect(), tr0 = chip.getBoundingClientRect();
-  if (!tr0.width || matchMedia("(prefers-reduced-motion: reduce)").matches) { refreshMenuCoins(); return; }
+  if (!tr0.width || matchMedia("(prefers-reduced-motion: reduce)").matches) { if (held) coinHold = Math.max(0, coinHold - amount); refreshMenuCoins(); return; }
   const tx = tr0.left + 20, ty = tr0.top + tr0.height / 2;
   const sx = fr.left + fr.width / 2, sy = fr.top + fr.height / 2;
-  coinHold += amount;
+  if (!held) coinHold += amount;
   let left = amount;
   const coins = [];
   for (let i = 0; i < n; i++) {
@@ -333,14 +337,62 @@ function confetti(x, y, n = 20, spread = 380) {
   }
 }
 
-// ------------------------------------------------------------------ hints (first game)
-let hintStep = 0;
-function hint(text) {
-  const h = $("hint");
-  if (!text) { h.style.display = "none"; return; }
-  h.querySelector("span").textContent = text;
-  h.style.display = "flex";
-  h.style.animation = "none"; void h.offsetWidth; h.style.animation = "";
+// ------------------------------------------------------------------ first-time tutorial (drawing in tutorial.js)
+// steps: wait (cup intro) -> aim (finger) -> merge (2+2=4 demo) -> nice -> sensors (paused, spotlight) -> goal (levels) -> done
+const T = new Tut();
+let tut = null; // { step, freeze, bsave, t, niceText }
+function cupY(f) { return R.oy + CH * R.scale * f; }
+function tutBegin() { tut = { step: "wait", freeze: false, bsave: null, t: 0 }; T.hide(); }
+function tutGo(step) {
+  if (!tut) return;
+  if (tut.step === "sensors" && step !== "sensors") tutBumpers(false);
+  tut.step = step;
+  tut.t = 0;
+  tut.freeze = step === "sensors" || step === "goal";
+  if (step === "done") { tutEnd(true); H.buy(); sfx("star", 1.19); note("you got it! have fun"); return; }
+  if (state !== "play" || menuEl.classList.contains("show") || step === "wait") { T.hide(); return; } // shows again on resume
+  T.onSkip = () => { sfx("back"); tutEnd(true); note("tutorial skipped  ·  replay it from how to play", "var(--grey)"); };
+  if (step === "aim") T.set({ key: "aim", text: "drag anywhere to aim, let go to throw", alt: "now let go to throw!", hand: true, y: cupY(0.66) });
+  else if (step === "merge") T.set({ key: "merge", text: "same numbers merge into a bigger blob!", demo: look(), y: cupY(0.5) });
+  else if (step === "nice") T.set({ key: "nice", text: tut.niceText, y: cupY(0.5) });
+  else if (step === "sensors") {
+    sfx("fold", 1, 0.8); H.fold(2);
+    T.set({ key: "sensors", text: "watch the side sensors: if the pile pushes BOTH of them in, it's game over", button: "got it", spot: "sensors", y: cupY(0.5),
+      onButton: () => { sfx("click"); H.tap(); tutGo(lvl ? "goal" : "done"); } });
+  } else if (step === "goal") {
+    const r = $("lvHud").getBoundingClientRect();
+    T.set({ key: "goal", text: "hit the goal before your throws run out. throws left over = more stars", button: "let's go!", spot: "goal", y: r.height ? r.bottom + 26 : cupY(0.3),
+      onButton: () => { sfx("click"); tutGo("done"); } });
+  }
+}
+function tutEnd(finished) {
+  if (!tut) return;
+  tutBumpers(false);
+  tut = null;
+  T.hide();
+  if (finished) { save.tut = true; store(); }
+}
+// sensor step: the two pads squish in and out by themselves (the game is paused), then go back to how they were
+function tutBumpers(on, t) {
+  if (!world || !tut) return;
+  if (!on) { if (tut.bsave) { world.bumpers.forEach((o, k) => Object.assign(o, tut.bsave[k])); tut.bsave = null; } return; }
+  if (!tut.bsave) tut.bsave = world.bumpers.map((o) => ({ pos: o.pos, d: o.d }));
+  const w = 0.5 - 0.5 * Math.cos(t * 2.3);
+  world.bumpers.forEach((o, k) => { o.pos = tut.bsave[k].pos + C.PUSH_MAX * 0.85 * w; o.d = Math.max(tut.bsave[k].d, C.B_MAX * 0.95 * w); });
+}
+function tutFrame(dt) {
+  if (!tut || !world) return;
+  tut.t += dt;
+  if (tut.step === "wait" && state === "play" && !hudHold && !R.introOn && (!R.intro || R.intro.t > 1.5)) tutGo("aim");
+  if (tut.step === "sensors") tutBumpers(true, tut.t);
+  if (!T.on || state !== "play") return;
+  const b = world.sel || world.blobs.find((q) => q.onBar);
+  const s = R.scale;
+  const row = b ? { x: R.ox + b.cx * s, y: R.oy + b.cy * s, r: C.RAD[b.level] * s, col: R.palette[b.level] || "#ffffff" } : null;
+  const sr = Math.max(34, 64 * s);
+  const sensors = [0, 1].map((k) => ({ x: R.ox + (k ? C.WR - 6 : C.WL + 6) * s, y: R.oy + C.PORT_Y * s, r: sr }));
+  const goal = tut.step === "goal" ? $("lvHud").getBoundingClientRect() : null;
+  T.frame(dt, { row, sensors, goal, dragging: ui.dragging });
 }
 
 // ------------------------------------------------------------------ game start / over
@@ -348,8 +400,9 @@ function newRun() {
   return { merges: 0, top: 0, made: new Array(C.MAXL + 2).fill(0), firsts: new Array(C.MAXL + 2).fill(0), t: 0, counted: false, paid: 0, maxes: 0, throws: 0, maxL: 0, madeAt: 0 };
 }
 
-function startGame(m, n) {
+function startGame(m, n, opt) {
   mode = m;
+  tutEnd(false);
   world = new World();
   dailyInfo = null;
   lvl = null;
@@ -392,14 +445,15 @@ function startGame(m, n) {
   } else if (m === "daily") { title = "daily cup"; sub = dailyInfo && dailyInfo.name ? dailyInfo.name : null; subCol = "#ff8ad8"; }
   // (this used to play the side-sensor sound as a "whoosh": that was the sensor noise during the intro)
   R.startIntro(title && tr(title), sub && tr(sub), subCol);
-  if (!save.tut) { hintStep = 1; hint(null); } // the hint shows once the cup has landed
+  // first game ever (or "play the tutorial" in how to play): the tutorial starts once the cup has landed
+  if (!save.tut || (opt && opt.tut)) tutBegin();
 }
 
 function gameOver() {
   state = "over";
   gameActive = false;
   ui.sel = null; ui.dragging = false;
-  hint(null);
+  if (tut) tutEnd(tut.step !== "wait" && tut.step !== "aim");
   if (mode === "level") { levelEnd(false, "cup full!"); return; }
   const best = save.best[mode] || 0;
   const newBest = score > best && mode !== "daily" && best > 0;
@@ -460,10 +514,14 @@ function refreshCont() {
   $("overCont").textContent = "keep going?  (" + left + " left)";
   S.CONTINUES.forEach((c) => {
     const price = c.coins[world.continues];
-    const can = save.coins >= price;
+    const free = (save.tickets || 0) > 0;
+    const can = free || save.coins >= price;
     const p = mkPill(c.name, () => {
-      if (save.coins < price) { sfx("nope"); H.nope(); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
-      save.coins -= price;
+      if (free && save.tickets > 0) save.tickets--;
+      else {
+        if (save.coins < price) { sfx("nope"); H.nope(); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
+        save.coins -= price;
+      }
       store(true);
       refreshChips();
       sfx("buy"); H.buy();
@@ -475,14 +533,21 @@ function refreshCont() {
       showOver(false);
     }, "#e6e6ea", c.icon);
     if (!can) p.classList.add("cant");
-    const cost = document.createElement("span");
-    cost.className = "cost";
-    cost.innerHTML = `<img src="img/p_coins1.webp" alt="">` + price;
-    cost.style.color = can ? "var(--green)" : "#ff4d5e";
     p.querySelector("img.r")?.remove();
-    p.appendChild(cost);
+    p.appendChild(costEl(price, can, free));
+    if (free) p.classList.add("freeC");
     box.appendChild(p);
   });
+}
+
+// price tag on a continue / extra-throws button: coins, or "free" when you have a free continue from the daily spin
+function costEl(price, can, free) {
+  const cost = document.createElement("span");
+  cost.className = "cost" + (free ? " free" : "");
+  if (free) cost.innerHTML = `<span>free</span><small>×${save.tickets}</small>`;
+  else cost.innerHTML = `<img src="img/p_coins1.webp" alt="">` + price;
+  cost.style.color = can ? "var(--green)" : "#ff4d5e";
+  return cost;
 }
 
 // ------------------------------------------------------------------ merges -> score, quests, streak
@@ -521,7 +586,11 @@ function handleEvents() {
     }
     R.burst(ev.x, ev.y, ev.level, pts);
     mergeJuice(ev, pts);
-    if (hintStep === 2 && !ev.max) { hintStep = 3; hint(null); save.tut = true; store(); }
+    if (tut && tut.step === "merge" && !ev.max) {
+      tut.niceText = "nice! that made a " + C.NUMS[Math.min(ev.level, C.MAXL)] + "!";
+      tutGo("nice");
+      setTimeout(() => { if (tut && tut.step === "nice") tutGo("sensors"); }, 1700);
+    }
   }
   if (hapL > 0) H.merge(hapL, hapP);
   world.events.length = 0;
@@ -608,16 +677,7 @@ function countGame() {
     }
     return have;
   });
-  // play streak: coins for the first real game of each day in a row
-  const st = save.streak;
-  if (st.last !== today) {
-    st.day = st.last === today - 1 ? st.day + 1 : 1;
-    st.last = today;
-    const pay = S.STREAK[(st.day - 1) % S.STREAK.length];
-    save.coins += pay;
-    note("day " + st.day + " streak!  +" + pay + " coins", "var(--orange)");
-    sfx("coin");
-  }
+  // (the streak coins are paid by the daily spin now: spin on days in a row = streak)
   store();
   refreshChips();
 }
@@ -696,7 +756,7 @@ function pickAt(x, y, touch) {
 cv.addEventListener("pointerdown", (e) => {
   unlockAudio();
   if (onSideText(e.clientX, e.clientY) && state === "play") { sfx("click"); openMenu("main"); return; }
-  if (state !== "play" || ui.dragging || R.introOn || hudHold) return;
+  if (state !== "play" || ui.dragging || R.introOn || hudHold || (tut && tut.freeze)) return;
   if (e.button === 2) return;
   if (lvl && lvl.d.limitKind === "throws" && throwsLeft() <= 0) return;
   const touch = e.pointerType !== "mouse";
@@ -745,7 +805,7 @@ function release(e, cancel) {
     run.throws++;
     H.throw(ui.aim.p);
     if (lvl) { hudKey = ""; if (lvl.d.limitKind === "throws" && throwsLeft() <= 0) lvl.endT = run.t; }
-    if (hintStep === 1) { hintStep = 2; hint("same numbers merge!  don't let the blobs push both side bumpers in"); }
+    if (tut && (tut.step === "wait" || tut.step === "aim")) tutGo("merge");
   }
 }
 cv.addEventListener("pointerup", (e) => release(e, false));
@@ -787,7 +847,7 @@ function frame(now) {
   last = now;
   // level HUD: once the "level N" title is floating away, the tiles pop up big in the middle and glide into place
   if (state === "play" && world && hudHold && !hudAnims && (!R.intro || R.intro.t >= HUD_AT)) hudFly();
-  if (state === "play" && world && R.introOn) { acc = 0; }
+  if (state === "play" && world && (R.introOn || (tut && tut.freeze))) { acc = 0; }
   else if (state === "play" && world) {
     acc = Math.min(acc + dt, 2 * STEP);
     let steps = 0;
@@ -827,6 +887,7 @@ function frame(now) {
     R.jolt.x = -p * 0.33; R.jolt.y = p;
   } else { R.jolt.x = 0; R.jolt.y = 0; joltT = Math.max(joltT, 0.25); }
   leanStep();
+  tutFrame(dt);
   if (!menuEl.classList.contains("show")) R.render(world, ui, dpr, dt);
   // fps (+ auto performance mode)
   perf.frames++; perf.t += dt;
@@ -878,8 +939,6 @@ function overScare() {
 function leanOff() { Object.assign(R.lean, { x: 0, y: 0, r: 0, vx: 0, vy: 0, vr: 0, tx: 0, ty: 0, tr: 0 }); }
 R.onLand = () => {
   sfx("start"); H.land();
-  // first-time hint waits until the level name has floated away, so they don't overlap
-  if (!hudHold) setTimeout(() => { if (hintStep === 1 && state === "play" && !hudHold) hint("drag anywhere to aim, let go to throw"); }, 1300);
 };
 
 // ---- level HUD intro: the two tiles show up big in the middle of the cup, hang there for a beat,
@@ -951,7 +1010,6 @@ function hudDone() {
   H.tap();
   // the clock starts now: give the time tile a little kick so you see it's running
   if (lvl && lvl.d.limitKind === "time") { const lim = $("lvLim"); lim.classList.remove("bump"); void lim.offsetWidth; lim.classList.add("bump"); }
-  if (hintStep === 1 && state === "play") setTimeout(() => { if (hintStep === 1 && state === "play") hint("drag anywhere to aim, let go to throw"); }, 250);
 }
 
 let hudKey = "";
@@ -1019,7 +1077,7 @@ function levelEnd(won, reason) {
   state = "over";
   gameActive = false;
   ui.sel = null; ui.dragging = false;
-  hint(null);
+  if (tut) tutEnd(tut.step !== "wait" && tut.step !== "aim");
   endRunStats();
   save.bestLevel = Math.max(save.bestLevel, world.best);
   let coins = 0, stars = 0, newStars = 0;
@@ -1086,11 +1144,15 @@ function levelExtras(reason) {
   const d = lvl.d;
   if (reason === "cup full!" || lvl.buys >= LV.EXTRA_COST.length) return [];
   const price = LV.EXTRA_COST[lvl.buys];
-  const can = save.coins >= price;
+  const free = (save.tickets || 0) > 0;
+  const can = free || save.coins >= price;
   const label = d.limitKind === "time" ? "+" + LV.EXTRA.time + " seconds" : "+" + LV.EXTRA.throws + " throws";
   const p = mkPill(label, () => {
-    if (save.coins < price) { sfx("nope"); H.nope(); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
-    save.coins -= price;
+    if (free && save.tickets > 0) save.tickets--;
+    else {
+      if (save.coins < price) { sfx("nope"); H.nope(); note("not enough coins  ·  " + price + " needed", "#ff4d5e"); return; }
+      save.coins -= price;
+    }
     store(true); refreshChips(); sfx("buy"); H.buy();
     lvl.buys++;
     lvl.extra += d.limitKind === "time" ? LV.EXTRA.time : LV.EXTRA.throws;
@@ -1102,11 +1164,7 @@ function levelExtras(reason) {
   }, "#e6e6ea", d.limitKind === "time" ? "rec_watch" : "hand_tap");
   p.classList.add("buy");
   if (!can) p.classList.add("cant");
-  const cost = document.createElement("span");
-  cost.className = "cost";
-  cost.innerHTML = `<img src="img/p_coins1.webp" alt="">` + price;
-  cost.style.color = can ? "var(--green)" : "#ff4d5e";
-  p.appendChild(cost);
+  p.appendChild(costEl(price, can, free));
   return [textLine("so close?  (only 1 star if you buy)"), p];
 }
 // big goal / limit tiles on the level cards
@@ -1187,7 +1245,7 @@ function openMenu(v) {
   if (state === "play") state = "menu";
   ui.dragging = false; ui.sel = null; activePointer = null;
   if (world) world.lockSel = null;
-  hint(null);
+  T.hide();
   closeCard();
   showMenu(true);
   view(v);
@@ -1197,7 +1255,7 @@ function resume() {
   state = "play";
   last = performance.now();
   updateDailyHud();
-  if (hintStep === 1) hint("drag anywhere to aim, let go to throw");
+  if (tut) tutGo(tut.step);
 }
 
 function view(v, keepScroll) {
@@ -1225,6 +1283,20 @@ function view(v, keepScroll) {
     const dInfo = D.info(D.today());
     const playedToday = save.daily.day === D.today() && save.daily.played;
     add(mkPill(playedToday ? "daily cup  ·  done" : "daily cup", () => view("daily"), "var(--pink)", "daily_sun", "daily_glass"));
+    // daily spin: a red dot when today's spin is waiting; pops up by itself once a day (after the tutorial)
+    const si = spinInfo();
+    const spp = mkPill("daily spin", () => spinCard(), "var(--gold)", "coin_chest", "p_flame");
+    spp.classList.add("spinPill");
+    const ssub = document.createElement("small");
+    ssub.className = "sub";
+    ssub.textContent = si.done ? "next spin in " + Q.left(Q.period("d")[1]) : si.golden ? "golden spin ready!" : "day " + si.day + " streak  ·  ready!";
+    spp.querySelector("span").appendChild(ssub);
+    if (!si.done) { const dd = document.createElement("span"); dd.className = "dot"; dd.textContent = "!"; spp.appendChild(dd); spp.classList.add("ready"); }
+    add(spp);
+    if (!si.done && save.tut && !gameActive && spinAutoDay !== si.today) {
+      spinAutoDay = si.today;
+      setTimeout(() => { if (curView === "main" && $("menu").classList.contains("show") && !cardOpen() && !spinInfo().done) spinCard(); }, 650);
+    }
     add(gap());
     add(mkPill("shop", () => view("shop"), "var(--gold)", "shop_bag", "shop_coins"));
     const qp = mkPill("quests", () => view("quests"), "var(--orange)", "quest_scroll", "quest_check");
@@ -1266,7 +1338,7 @@ function view(v, keepScroll) {
     add(mkPill("skins", () => view("shop_skin"), "#e6e6ea", "mode_one"));
     add(mkPill("cup themes", () => view("shop_cup"), "#e6e6ea", "mode_cup"));
     add(mkPill("merge effects", () => view("shop_fx"), "#e6e6ea", "fx_sparkle"));
-    add(textLine("coins come from points (1 coin per 100), quests + your daily streak. no real money anywhere"));
+    add(textLine("coins come from points (1 coin per 100), quests + the daily spin. no real money anywhere"));
     add(gap());
     add(mkPill("back", () => view("main")));
   } else if (v.startsWith("shop_")) {
@@ -1337,6 +1409,8 @@ function view(v, keepScroll) {
     add(mkPill("back", () => view("main")));
   } else if (v === "howto") {
     add(head("how to play", "#e6e6ea"));
+    const tp = mkPill("play the tutorial", () => startGame("level", 1, { tut: true }), "var(--green)", "hand_tap", "play_land");
+    add(tp);
     [
       "drag anywhere to aim the blob in the top row, let go to throw it",
       "tap a blob in the row to pick that one (scroll wheel on pc)",
@@ -1346,12 +1420,153 @@ function view(v, keepScroll) {
       "game over when the pile pushes BOTH side bumpers in",
       "1 coin per 100 points, spend them in the shop or on continues",
       "levels: hit the goal before you run out of throws or time. more to spare = more stars",
+      "spin the daily wheel every day in a row for a bigger streak bonus. day 7 = golden wheel",
     ].forEach((t) => add(mkPill(t, null, "#bdbdbd")));
-    list.querySelectorAll(".pill").forEach((p) => { p.classList.add("small"); });
+    list.querySelectorAll(".pill").forEach((p) => { if (p !== tp) p.classList.add("small"); });
     add(gap());
     add(mkPill("back", () => view("main")));
   }
   if (changed) { list.classList.remove("pop"); void list.offsetWidth; list.classList.add("pop"); stagger(list); }
+}
+
+// ------------------------------------------------------------------ daily spin (wheel in spin.js)
+// one spin per local day. spinning on days in a row = streak: each day pays its streak bonus (the old streak coins),
+// every 7th day is the golden wheel. the result is saved the moment you tap spin (a refresh can't re-roll it).
+let spinAutoDay = -1, spinForce = null; // spinForce: test hook (?debug) to land on a set slice
+function spinInfo() {
+  const today = D.today(), st = save.streak;
+  const done = !!save.spin && save.spin.day === today;
+  const day = done || st.last === today ? Math.max(1, st.day) : st.last === today - 1 ? st.day + 1 : 1;
+  const broke = !done && st.last !== today && st.day > 1 && st.last < today - 1;
+  return { today, done, day, golden: day % 7 === 0, bonus: S.STREAK[(day - 1) % S.STREAK.length], broke };
+}
+function spinItems(golden) {
+  const cap = golden ? SP.ITEM_CAP.gold : SP.ITEM_CAP.normal;
+  return S.ITEMS.filter((it) => it.coins && it.coins <= cap && !S.has(it, save));
+}
+const CROWN_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" fill="currentColor" stroke="#000" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+function streakRow(si) {
+  const row = document.createElement("div");
+  row.className = "streak";
+  const base = Math.floor((si.day - 1) / 7) * 7;
+  for (let k = 1; k <= 7; k++) {
+    const n = base + k;
+    const d = document.createElement("div");
+    const got = n < si.day || (n === si.day && si.done);
+    d.className = "sd" + (got ? " got" : n === si.day ? " now" : "") + (k === 7 ? " g" : "");
+    d.innerHTML = `<i></i><small></small>`;
+    if (k === 7) d.querySelector("i").innerHTML = CROWN_SVG; else d.querySelector("i").textContent = n;
+    d.querySelector("small").textContent = "+" + S.STREAK[(n - 1) % S.STREAK.length];
+    d.style.animationDelay = 80 + k * 50 + "ms";
+    row.appendChild(d);
+  }
+  return row;
+}
+const KIND_ONE = { colors: "blob colours", skin: "skin", cup: "cup theme", fx: "merge effect" };
+function spinCard() {
+  if (cardOpen()) closeCard();
+  const si = spinInfo();
+  const pool = spinItems(si.golden);
+  const slices = SP.slices(si.golden, pool.length > 0);
+  const size = Math.max(190, Math.min(290, innerWidth - 92, innerHeight - 372));
+  const wheel = makeWheel(slices, { golden: si.golden, palette: look().colors.palette, size });
+  const wbox = document.createElement("div");
+  wbox.className = "wheelBox";
+  wbox.appendChild(wheel.el);
+  const line = textLine(si.done ? "you already spun today. come back tomorrow!" : si.broke ? "streak lost, back to day 1. spin every day to keep it going!"
+    : si.golden ? "day 7: golden wheel, bigger prizes!" : "spin every day in a row: bigger streak bonus, day 7 = golden wheel");
+  line.className = "cline spinLine";
+  const res = document.createElement("div");
+  res.className = "crows spinRes";
+  wbox.appendChild(res);
+  let phase = si.done ? "done" : "ready";
+  let payout = 0, fromEl = null, item = null;
+  const btn = mkPill(si.done ? "next spin in " + Q.left(Q.period("d")[1]) : "spin!", () => {
+    if (phase === "ready") go();
+    else if (phase === "landed") collect();
+    else if (phase === "done") { sfx("nope"); H.nope(); }
+  }, null, si.done ? null : "fx_sparkle");
+  if (!si.done) btn.classList.add("go"); else btn.classList.add("wait");
+  const card = openCard({
+    cls: "spinCard" + (si.golden ? " golden" : ""), color: si.golden ? "#ffcf40" : "#ff9ad5", ribbon: si.golden ? "golden spin!" : "daily spin",
+    sub: "day " + si.day + " streak", look: look(), ears: si.golden ? [6, 7] : [1, 3], noStars: true,
+    extra: [streakRow(si), wbox, line], buttons: [btn],
+    onClose: () => {
+      if (phase === "spinning") return;
+      if (phase === "landed") { collect(); return; }
+      sfx("back"); closeCard();
+    },
+  });
+  void card;
+  function go() {
+    phase = "spinning";
+    unlockAudio();
+    btn.classList.add("busy");
+    btn.querySelector("span").textContent = "good luck!";
+    btn.querySelector("img.l")?.remove();
+    const i = spinForce != null ? spinForce : SP.roll(slices);
+    spinForce = null;
+    const prize = slices[i];
+    // save right away
+    const st = save.streak;
+    if (st.last !== si.today) { st.day = st.last === si.today - 1 ? st.day + 1 : 1; st.last = si.today; }
+    save.spin = { day: si.today };
+    if (prize.kind === "coins") payout += prize.n;
+    else if (prize.kind === "cont") save.tickets = (save.tickets || 0) + prize.n;
+    else if (prize.kind === "item") { item = pool[Math.floor(Math.random() * pool.length)]; save.owned[item.id] = true; }
+    payout += si.bonus;
+    save.coins += payout;
+    coinHold += payout; // the coin counter waits until the coins fly in
+    store(true);
+    sfx("hold", 0.9); H.grab();
+    line.classList.add("hide");
+    wheel.spinTo(i, (sp) => { sfx("hover", 1.05 + 0.45 * sp + Math.random() * 0.05, 0.5 + 0.4 * sp); H.tap(); }, () => land(i, prize));
+  }
+  function land(i, prize) {
+    phase = "landed";
+    wheel.showWin(i);
+    const big = prize.jackpot || prize.kind === "item" || si.golden;
+    if (big) sfx("win"); else sfx("star", 1.19);
+    H.win();
+    const wr = wheel.el.getBoundingClientRect();
+    confetti(wr.left + wr.width / 2, wr.top + wr.height * 0.35, big ? 44 : 24, big ? 460 : 360);
+    const row = (icon, text, side, cls, sub) => {
+      const r = document.createElement("div");
+      r.className = "crow pop" + (cls ? " " + cls : "");
+      if (icon instanceof HTMLElement) r.appendChild(icon); else { const im = document.createElement("img"); im.src = "img/" + icon + ".webp"; im.alt = ""; r.appendChild(im); }
+      const sp = document.createElement("span"); sp.textContent = text; r.appendChild(sp);
+      if (sub) { const em = document.createElement("em"); em.textContent = sub; sp.appendChild(em); }
+      if (side) { const sm = document.createElement("small"); sm.textContent = side; r.appendChild(sm); }
+      res.appendChild(r);
+      return r;
+    };
+    if (prize.kind === "coins") fromEl = row(SP.icon(prize), "+" + prize.n + " coins", prize.jackpot ? "jackpot!" : null, prize.jackpot ? "jack" : "").querySelector("img");
+    else if (prize.kind === "cont") row("p_cont_small", "free continue ×" + prize.n, null, "jack", "use it after game over or when you're out of throws");
+    else if (item) {
+      const pv = document.createElement("canvas");
+      pv.width = 184; pv.height = 108; pv.className = "ipv";
+      drawItemPreview(pv, item);
+      row(pv, "got " + item.name + "!", KIND_ONE[item.kind], "jack");
+    }
+    const br = row("p_flame", "day " + si.day + " streak bonus", "+" + si.bonus + " coins");
+    br.style.animationDelay = ".18s";
+    if (!fromEl) fromEl = br.querySelector("img");
+    btn.classList.remove("busy");
+    btn.querySelector("span").textContent = "collect!";
+    if (item) {
+      const use = mkPill("use it", () => { save.equip[item.kind] = item.id; store(); applyLook(); collect(); }, "var(--gold)");
+      btn.parentElement.appendChild(use);
+    }
+  }
+  function collect() {
+    if (phase !== "landed") return;
+    phase = "done";
+    coinFly(fromEl, payout, Math.min(16, 6 + Math.round(payout / 50)), true);
+    sfx("coin"); H.buy();
+    closeCard();
+    if (curView === "main" && $("menu").classList.contains("show")) view("main");
+    refreshChips();
+  }
 }
 
 // ---- shop rows
@@ -1543,12 +1758,12 @@ function boot() {
   applySettings();
   refreshChips();
   openMenu("main");
-  if (!save.tut && save.totals.games === 0) note("welcome to wobblo! tap start game", "var(--green)");
+  if (!save.tut && save.totals.games === 0) note("welcome to wobblo! tap levels to start", "var(--green)");
   requestAnimationFrame((t) => { last = t; frame(t); });
 }
 document.fonts?.ready?.then(() => R.views.clear());
 boot();
 // test hook (only with ?debug in the address)
 if (location.search.includes("debug")) {
-  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot, view(v) { view(v); }, card(n) { levelCard(n); }, end(won, why) { levelEnd(won, why); }, over() { if (world) world.over = true; } };
+  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot, view(v) { view(v); }, card(n) { levelCard(n); }, spin() { spinCard(); }, force(i) { spinForce = i; }, tickets(n) { save.tickets = n; }, get tut() { return tut; }, set spinDay(d) { save.spin.day = d; }, end(won, why) { levelEnd(won, why); }, over() { if (world) world.over = true; } };
 }

@@ -83,6 +83,24 @@ const RO = {
   "claim!": "colectează!", "claimed": "colectat", "not yet": "încă nu", "menu": "meniu", "new biggest blob": "cel mai mare blob nou",
   "game over": "ai pierdut", "game over!": "ai pierdut!", "tap to continue": "atinge ca să continui", "level": "nivel", "chapter": "capitol",
   "best · with blobs": "record · cu blob-uri", "best · start empty": "record · începe gol", "auto": "auto",
+  // tutorial
+  "skip tutorial": "sari peste tutorial", "now let go to throw!": "acum dă drumul ca să arunci!",
+  "same numbers merge into a bigger blob!": "numerele la fel se unesc într-un blob mai mare!",
+  "watch the side sensors: if the pile pushes BOTH of them in, it's game over": "fii atent la senzorii din lateral: dacă grămada îi apasă pe AMÂNDOI, ai pierdut",
+  "got it": "am înțeles", "let's go!": "hai!", "you got it! have fun": "te-ai prins! distracție plăcută",
+  "hit the goal before your throws run out. throws left over = more stars": "atinge obiectivul înainte să rămâi fără aruncări. aruncări rămase = mai multe stele",
+  "tutorial skipped": "tutorial sărit", "replay it from how to play": "îl poți relua din cum se joacă", "play the tutorial": "joacă tutorialul",
+  "welcome to wobblo! tap levels to start": "bun venit în wobblo! apasă pe niveluri ca să începi",
+  "spin the daily wheel every day in a row for a bigger streak bonus. day 7 = golden wheel": "învârte roata zilnică în fiecare zi la rând pentru un bonus de serie mai mare. ziua 7 = roata de aur",
+  "coins come from points (1 coin per 100), quests + the daily spin. no real money anywhere": "monedele vin din puncte (1 monedă la 100), misiuni și roata zilnică. fără bani reali nicăieri",
+  // daily spin
+  "daily spin": "roata zilnică", "golden spin!": "roata de aur!", "golden spin ready!": "roata de aur te așteaptă!", "ready!": "te așteaptă!",
+  "you already spun today. come back tomorrow!": "ai învârtit deja azi. revino mâine!",
+  "streak lost, back to day 1. spin every day to keep it going!": "ai pierdut seria, ești iar la ziua 1. învârte în fiecare zi ca s-o păstrezi!",
+  "day 7: golden wheel, bigger prizes!": "ziua 7: roata de aur, premii mai mari!",
+  "spin every day in a row: bigger streak bonus, day 7 = golden wheel": "învârte în fiecare zi la rând: bonus de serie mai mare, ziua 7 = roata de aur",
+  "spin!": "învârte!", "good luck!": "baftă!", "collect!": "ia premiul!", "use it": "folosește-l", "jackpot!": "jackpot!",
+  "use it after game over or when you're out of throws": "o folosești după ce pierzi sau când rămâi fără aruncări", "skin": "skin", "cup theme": "temă cupă", "merge effect": "efect de unire",
   "to spare": "rămase", "left": "rămase", "throw": "aruncare", "score": "scor", "free": "gratis", "owned": "ai deja", "equipped": "echipat", "tap again": "mai apasă", "use": "folosește", "the end": "final",
 };
 // phrases with numbers in them
@@ -111,6 +129,8 @@ const PAT = [
   [/^play for (\d+) hours$/, "joacă $1 ore"], [/^play for (\d+) min$/, "joacă $1 min"], [/^play on (\d+) different days$/, "joacă în $1 zile diferite"],
   [/^make an? ([\d,]+) in under (.+)$/, "fă un $1 în mai puțin de $2"], [/^make an? ([\d,]+), start empty$/, "fă un $1, începând gol"],
   [/^make (\d+) blobs of ([\d,]+) or bigger$/, "fă $1 blob-uri de $2 sau mai mari"],
+  [/^nice! that made an? ([\d,]+)!$/, "super! ai făcut un $1!"], [/^next spin in (.+)$/, "următoarea rotire în $1"],
+  [/^day (\d+) streak$/, "ziua $1 la rând"], [/^day (\d+) streak bonus$/, "bonus pentru ziua $1 la rând"], [/^free continue ×(\d+)$/, "continuare gratis ×$1"],
   [/^the cup starts with (.+)$/, "cupa începe cu $1"], [/^\+([\d,]+) coins?$/, "+$1 monede"], [/^(\d+) coins?$/, "$1 monede"],
   [/^sounds from freesound, (.+)\. all edited \(trimmed, faded, pitched\)\. other sounds CC0, list in sfx\/CREDITS\.txt$/, (m, a) => "sunete de pe freesound, " +
     a.replace(/" by /g, "\" de ").replace(/\(merge\)/g, "(unire)").replace(/\(stars\)/g, "(stele)").replace(/\(game over\)/g, "(final de joc)").replace(/\(win\)/g, "(victorie)").replace(/\(quests?\)/g, "(misiuni)").replace(/\(coins?\)/g, "(monede)") +
