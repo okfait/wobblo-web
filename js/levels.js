@@ -422,7 +422,7 @@ function settle(world) {
 // progress toward the goal: [have, need]
 LV.progress = (d, run, score) => {
   const w = LV.world;
-  if (d.kind === "make") return [run.maxL >= d.lv ? 1 : 0, 1];
+  if (d.kind === "make") return [run.madeAt > 0 ? 1 : 0, 1];
   if (d.kind === "makeN") return [Math.min(d.count, run.madeAt), d.count];
   if (d.kind === "score") return [Math.min(score, d.score), d.score];
   if (d.kind === "clear") return [w ? Math.min(d.marks, w.cleared) : 0, d.marks || 1];

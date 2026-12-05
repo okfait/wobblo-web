@@ -91,7 +91,7 @@ export function play(n, opt = {}) {
     t += 1 / 60;
     for (const ev of w.events) {
       score += ev.max ? C.NUMS[C.MAXL] * 2 : C.NUMS[ev.level];
-      if (!ev.max) { run.merges++; run.maxL = Math.max(run.maxL, ev.level); if (d.lv != null && ev.level >= d.lv) run.madeAt++; }
+      if (!ev.max) { run.merges++; run.maxL = Math.max(run.maxL, ev.level); if (d.lv != null && (opt.oldCount ? ev.level >= d.lv : ev.level === d.lv)) run.madeAt++; }
     }
     w.events.length = 0; w.hits.length = 0; w.breaks.length = 0; w.pops.length = 0; w.warps.length = 0;
     const [h, need] = LV.progress(d, run, score);

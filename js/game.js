@@ -600,7 +600,8 @@ function handleEvents() {
       onMerge(ev.level, ev.y < 140);
       if (ev.level > run.maxL && ev.level >= 6) bigBanner(ev);
       run.maxL = Math.max(run.maxL, ev.level);
-      if (lvl && lvl.d.lv != null && ev.level >= lvl.d.lv) run.madeAt++;
+      // only a merge that makes exactly the goal size counts (64+64 = 128 is not "a 64")
+      if (lvl && lvl.d.lv != null && ev.level === lvl.d.lv) run.madeAt++;
     }
     if (played < 2) {
       // every size has its own merge sound: small = quick, from 128 up slower + deeper each size
