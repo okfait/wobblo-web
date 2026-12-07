@@ -93,7 +93,7 @@ PT.report = (save) => {
   out.push("wobblo PLAYTEST report · set " + PT.SET + " · " + day + " " + now.toTimeString().slice(0, 5) + " · map v" + LV.VERSION + " · " + device());
   out.push(PT.LIST.length + " levels · won " + won + " (" + firstTry + " on the 1st try) · skipped " + skipped + " · time in levels " + mm(totT));
   out.push("format: L# chapter [goal · limit] expected=meant to be | tries (w/f/q) | 1st win on try # | 1st win: time, used/limit, stars | felt | every try in order");
-  out.push("try codes: W = won, F = failed (why), Q = left it. time = level clock, t = throws used, pr = goal progress at the end, big = biggest blob");
+  out.push("no boosters, no extras in test mode. try codes: W = won, F = failed (why), Q = left it. time = level clock, t = throws used, pr = goal progress at the end, big = biggest blob");
   out.push("");
   for (const x of PT.LIST) {
     const d = LV.get(x.n), r = D.lv[x.n];

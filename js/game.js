@@ -470,7 +470,7 @@ function startGame(m, n, opt) {
   showOver(false);
   R.particles = []; R.floaters = []; R.waves = []; R.lights = [];
   hideCombo();
-  boostLevel(lvl && lvl.d);
+  boostLevel(lvl && !lvl.test ? lvl.d : null); // no boosters in playtest levels (clean difficulty data)
   R.ambient = m === "level" && lvl ? LV.CHAPTERS[lvl.d.chapter].color : null;
   R.ambKinds = m === "level" && lvl ? ambKinds(lvl.d) : ["blob", "blob", "floor"];
   endlessStart();
@@ -2211,7 +2211,7 @@ function questSection(sc, p) {
 initBoosters({
   get world() { return world; }, get save() { return save; }, R, H, sfx, note, tr, store, refreshChips, unlock: unlockAudio,
   coinShake: () => coinChipShake(),
-  canShow: () => state === "play" && mode === "level" && !!lvl && lvl.d.n >= BOOST_FROM && winWait == null && !R.introOn && !hudHold,
+  canShow: () => state === "play" && mode === "level" && !!lvl && !lvl.test && lvl.d.n >= BOOST_FROM && winWait == null && !R.introOn && !hudHold,
   canUse: () => state === "play" && mode === "level" && !!lvl && winWait == null && !R.introOn && !hudHold && !ui.dragging && !(tut && tut.freeze),
   onUsed: (id) => { const ls = lvStat(lvl.d.n); ls.bo = (ls.bo || 0) + 1; (ls.bk ||= {})[id] = (ls.bk[id] || 0) + 1; },
   jolt: (a) => { joltA = Math.max(joltA, a); joltT = 0; },
