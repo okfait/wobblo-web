@@ -12,6 +12,7 @@ export const LANGS = { en: "english", ro: "română" };
 const RO = {
   "copied!": "copiat!", "copy this": "copiază asta", "stats": "statistici", "now paste it in the chat with claude": "acum lipește-l în chat la claude",
   "hold the text, select all, copy": "ține apăsat pe text, selectează tot, copiază",
+  "spin": "roata", "1 try today": "1 încercare azi",
   "back": "înapoi", "levels": "niveluri", "endless": "infinit", "new game": "joc nou", "daily cup": "cupa zilei", "done": "gata",
   "shop": "magazin", "quests": "misiuni", "records": "recorduri", "how to play": "cum se joacă", "settings": "setări", "resume": "continuă",
   "start with blobs": "începe cu blob-uri", "start empty": "începe gol", "play today's cup": "joacă cupa de azi",
@@ -148,7 +149,7 @@ const PAT = [
   [/^used extra throws$/, "ai folosit aruncări extra"], [/^used extra time$/, "ai folosit timp extra"],
   [/^chapter (\d+)$/, "capitolul $1"], [/^chapter (\d+) of (\d+)$/, "capitolul $1 din $2"],
   [/^beat level (\d+) first$/, "termină întâi nivelul $1"], [/^beat level (\d+)$/, "termină nivelul $1"],
-  [/^resume level (\d+)$/, "continuă nivelul $1"], [/^best ([\d,]+)$/, "record $1"],
+  [/^resume level (\d+)$/, "continuă nivelul $1"], [/^play level (\d+)$/, "joacă nivelul $1"], [/^all (\d+) done$/, "toate $1 gata"], [/^best ([\d,]+)$/, "record $1"],
   [/^daily cup #(\d+)$/, "cupa zilei #$1"], [/^starts with (.+)$/, (m, a) => "începe cu " + tr1(a)],
   [/^today: (.+)$/, "azi: $1"], [/^new cup in (.+)$/, "cupă nouă în $1"], [/^new in (.+)$/, "noi în $1"],
   [/^([\d,]+) needed$/, "trebuie $1"], [/^\+(\d+) throws$/, "+$1 aruncări"], [/^\+(\d+) seconds$/, "+$1 secunde"],

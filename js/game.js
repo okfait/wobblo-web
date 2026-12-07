@@ -1443,6 +1443,8 @@ function view(v, keepScroll) {
     lp.id = "levelsPill";
     onLevelsPill(lp);
     add(lp);
+    // long translations (romanian) shrink to stay on one line
+    { const len = tr(allDone ? "levels" : "play level " + nextN).length; if (len > 13) lp.style.fontSize = Math.max(19, 27 - (len - 13) * 1.6) + "px"; }
     const modes = document.createElement("div");
     modes.className = "row2 modes";
     const ep = mkPill("endless", () => view("mode"), "var(--green)", "mode_pile");
