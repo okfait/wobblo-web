@@ -298,6 +298,8 @@ function makeDef(n) {
     if (d.bombs) for (const a of d.bombs) a[2] += 3;
     d.bombRow = null;
   }
+  // combos (js/combo.js) give x2..x5 points: on average ~1.3-1.4x more score, so score goals go up to match
+  if (d.kind === "score") d.score = Math.round(d.score * LV.COMBO_SCORE / 50) * 50;
   if (FLOORS[s.start]) { d.floor = FLOORS[s.start]; d.marks = d.floor.rows.flat().length; }
   if (d.st) d.stones = d.st.length;
   if (d.kind === "bombs") d.bombsN = d.bombs.length + (d.bombRow ? 3 : 0); // bosses: the row keeps sending more
@@ -445,4 +447,5 @@ LV.stars = (d, left) => {
 
 // extra throws / time when you run out (coins, price doubles)
 LV.EXTRA = { throws: 5, time: 30 };
+LV.COMBO_SCORE = 1.3;
 LV.EXTRA_COST = [150, 300, 600];

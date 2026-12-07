@@ -2,6 +2,7 @@
 import { C } from "../js/config.js";
 import { World, makeRng } from "../js/world.js";
 import { LV } from "../js/levels.js";
+import { newCombo, comboHit } from "../js/combo.js";
 
 const WL = C.WL, WR = C.WR, BAR_Y = C.BAR_Y;
 const segHitsCircle = (x1, y1, x2, y2, cx, cy, r) => {
@@ -84,13 +85,14 @@ export function play(n, opt = {}) {
   LV.setup(w, d);
   const run = { merges: 0, maxL: 0, madeAt: 0 };
   let score = 0, t = 0, throws = 0, next = 0.6;
+  const combo = newCombo();
   const pace = opt.pace || (d.limitKind === "time" ? 1.15 : 1.6), maxT = opt.maxThrows || 200, cap = opt.cap || 600;
   let res = null;
   while (!res) {
     w.update(1 / 60);
     t += 1 / 60;
     for (const ev of w.events) {
-      score += ev.max ? C.NUMS[C.MAXL] * 2 : C.NUMS[ev.level];
+      score += (ev.max ? C.NUMS[C.MAXL] * 2 : C.NUMS[ev.level]) * comboHit(combo, w.time);
       if (!ev.max) { run.merges++; run.maxL = Math.max(run.maxL, ev.level); if (d.lv != null && (opt.oldCount ? ev.level >= d.lv : ev.level === d.lv)) run.madeAt++; }
     }
     w.events.length = 0; w.hits.length = 0; w.breaks.length = 0; w.pops.length = 0; w.warps.length = 0;

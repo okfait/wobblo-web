@@ -16,6 +16,7 @@ import { ghostOut, stagger } from "./fx.js";
 import { buildLogo, iconBtn } from "./home.js";
 import { LANG, setLang, tr } from "./i18n.js";
 import { H, setHaptics } from "./haptics.js";
+import { newCombo, comboHit, showCombo, hideCombo } from "./combo.js";
 
 const $ = (id) => document.getElementById(id);
 const cv = $("cv");
@@ -403,7 +404,7 @@ function tutFrame(dt) {
 
 // ------------------------------------------------------------------ game start / over
 function newRun() {
-  return { merges: 0, top: 0, made: new Array(C.MAXL + 2).fill(0), firsts: new Array(C.MAXL + 2).fill(0), t: 0, counted: false, paid: 0, maxes: 0, throws: 0, maxL: 0, madeAt: 0 };
+  return { merges: 0, top: 0, made: new Array(C.MAXL + 2).fill(0), firsts: new Array(C.MAXL + 2).fill(0), t: 0, counted: false, paid: 0, maxes: 0, throws: 0, maxL: 0, madeAt: 0, combo: newCombo() };
 }
 
 // what floats behind the cup in a level: the level's own things
@@ -457,6 +458,7 @@ function startGame(m, n, opt) {
   showMenu(false);
   showOver(false);
   R.particles = []; R.floaters = []; R.waves = []; R.lights = [];
+  hideCombo();
   R.ambient = m === "level" && lvl ? LV.CHAPTERS[lvl.d.chapter].color : null;
   R.ambKinds = m === "level" && lvl ? ambKinds(lvl.d) : null;
   J.reset();
@@ -589,7 +591,10 @@ function handleEvents() {
   let played = 0;
   hapL = 0;
   for (const ev of world.events) {
-    const pts = ev.max ? C.NUMS[C.MAXL] * 2 : C.NUMS[ev.level];
+    // quick merges one after another = combo: x2, x3 ... points (popup top-right of the cup)
+    const mult = comboHit(run.combo, world.time);
+    if (mult >= 2) comboJuice(run.combo.n);
+    const pts = (ev.max ? C.NUMS[C.MAXL] * 2 : C.NUMS[ev.level]) * mult;
     score += pts;
     if (!ev.max) {
       run.merges++;
@@ -649,6 +654,10 @@ function handleEvents() {
   questScore();
 }
 
+function comboJuice(n) {
+  showCombo(n, R.ox + CW * R.scale - 4, R.oy - 34);
+  sfx("star", Math.pow(2, Math.min(n + 3, 12) / 12), 0.32);
+}
 // orbs fly from the merge into the score; the score only counts up as they land
 function mergeJuice(ev, pts) {
   const L = Math.min(ev.level, C.MAXL);
@@ -1215,6 +1224,7 @@ function levelEnd(won, reason) {
   endRunStats();
   lvFlush();
   const ls = lvStat(d.n);
+  if (run.combo.best >= 2) ls.cb = Math.max(ls.cb || 0, run.combo.best); // longest combo chain
   save.bestLevel = Math.max(save.bestLevel, world.best);
   let coins = 0, stars = 0, newStars = 0;
   if (won) {
