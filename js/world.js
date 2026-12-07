@@ -767,9 +767,10 @@ export class World {
         }
         if (yi > yb) {
           const pen = yi - yb; yi = yb;
-          const s = xi - px[i];
+          // floor friction. On a conveyor the floor itself moves: friction pulls the blob toward the belt's
+          // speed (never past it). Before it just shoved beads sideways every substep = blobs flew at ~400px/s
+          const s = xi - px[i] - belt;
           xi -= s * min(1, wmu * pen / (abs(s) + 1e-9));
-          if (belt) xi += belt;
         } else if (yi < yt) yi = yt;
         if (yi > CRY && (xi < CRL || xi > CRR)) {
           const ccx = xi < CRL ? CRL : CRR;
@@ -993,7 +994,8 @@ export class World {
     if (A.mark) this.cleared++;
     if (B.mark) this.cleared++;
     if (A.gold || B.gold) { this.goldGot++; this.breaks.push({ x: nb.cx, y: nb.cy, level: nb.level, gold: true }); }
-    if (A.bomb > 0 || B.bomb > 0) { this.defused++; this.breaks.push({ x: nb.cx, y: nb.cy, level: nb.level, defused: true }); }
+    // two bombs merged together = both of them defused (before it counted 1 and a level could become unwinnable)
+    if (A.bomb > 0 || B.bomb > 0) { this.defused += (A.bomb > 0 && B.bomb > 0) ? 2 : 1; this.breaks.push({ x: nb.cx, y: nb.cy, level: nb.level, defused: true }); }
     for (const s of this.blobs) {
       // a merge right next to a bomb puts its fuse out
       if (s.bomb > 0 && !s.onBar && s !== A && s !== B && (bboxHit(s, A, 14) || bboxHit(s, B, 14) || bboxHit(s, nb, 10))) {

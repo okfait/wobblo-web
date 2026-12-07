@@ -100,7 +100,7 @@ const RO = {
   "spinner": "morișcă", "twin spinners": "moriști gemene", "sliding peg": "țăruș care alunecă", "elevator": "lift", "wipers": "ștergătoare",
   "windmill": "moară de vânt", "sweeper": "mătură",
   "side portals": "portaluri laterale", "drop portal": "portal de cădere", "cross portals": "portaluri în cruce", "corner portal": "portal din colț", "middle portal": "portal la mijloc",
-  "teeth": "dinți", "narrow cup": "cupă îngustă", "plinko": "plinko", "bridge": "pod", "steps": "trepte", "crown": "coroană",
+  "teeth": "dinți", "narrow cup": "cupă îngustă", "plinko": "plinko", "bridge": "pod", "steps": "trepte", "crown": "coroană", "lineup": "șir", "jumble": "amestec", "pile": "grămadă", "heap": "morman",
   "the summit": "vârful",
   // shop item names + continues
   "classic": "clasic", "mint": "mentă", "pastel": "pastel", "ocean": "ocean", "mono": "mono", "sunset": "apus", "arcade": "arcade",
@@ -145,7 +145,7 @@ const RO = {
 const PAT = [
   [/^tap again to buy 1 (.+)$/, (m, a) => "mai apasă ca să cumperi 1 " + tr1(a)],
   [/^level (\d+)$/, "nivelul $1"], [/^floor: (.+)$/, (m, a) => "podea: " + tr1(a)], [/^cup: (.+)$/, (m, a) => "cupă: " + tr1(a)],
-  [/^starts with (pyramid|twins|fortress|sandwich|zigzag|stairs|mirror|mountain|valley|checker|walls|castle|towers|guards|bridge|steps|crown)$/, (m, a) => "începe cu " + tr1(a)],
+  [/^starts with (pyramid|twins|fortress|sandwich|zigzag|stairs|mirror|mountain|valley|checker|walls|castle|towers|guards|bridge|steps|crown|lineup|jumble|pile|heap)$/, (m, a) => "începe cu " + tr1(a)],
   [/^(\d+) stones?$/, (m, a) => a + (a === "1" ? " piatră" : " pietre")], [/^(\d+) bombs?$/, (m, a) => a + (a === "1" ? " bombă" : " bombe")],
   [/^(\d+) frozen$/, "$1 înghețate"], [/^merge (\d+) golden blobs$/, "unește $1 blob-uri de aur"], [/^beat all (\d+) levels$/, "termină toate cele $1 niveluri"], [/^make (\d+)$/, "fă $1"], [/^level (\d+) done!$/, "nivelul $1 gata!"], [/^boss$/, "boss"],
   [/^make an? ([\d,]+)$/, "fă un $1"], [/^make ([\d,]+) blobs of ([\d,]+)$/, "fă $1 blob-uri de $2"], [/^make (\d+)$/, "fă $1"],

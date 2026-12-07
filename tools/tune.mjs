@@ -1,4 +1,4 @@
-// bot plays levels [from..to] `runs` times each. If it wins fewer than 60%, the goal gets eased a step
+// bot plays levels [from..to] `runs` times each. If it wins fewer than 50%, the goal gets eased a step
 // (up to 3) and it tries again. Writes tune_<from>_<to>.json; then `node limits.mjs` turns them into limits.
 // re-tune: cd tools && node tune.mjs 10 1 300 (or split in ranges over several processes)
 import { play } from "./bot.mjs";
@@ -20,7 +20,7 @@ for (const n of list || Array.from({ length: to - from + 1 }, (_, i) => from + i
     rs = [];
     for (let s = 1; s <= runs; s++) rs.push(play(n, { seed: s * 977 + n * 13 }));
     const wins = rs.filter((r) => r.win).length;
-    if (wins >= runs * 0.6 || e >= 3 || d.kind === "clear") break;
+    if (wins >= runs * 0.5 || e >= 3 || d.kind === "clear") break;
     e++;
   }
   const vals = rs.map((r) => r.win ? (d.limitKind === "time" ? r.t : r.throws) : Infinity).sort((a, b) => a - b);

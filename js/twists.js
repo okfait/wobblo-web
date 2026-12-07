@@ -288,6 +288,15 @@ function drawBomb(g, b, time) {
 // lights out: the cup is dark, only lit by the row, flying blobs, merges, gold + bombs (+ a few fireflies)
 let darkCv = null;
 const FLIES = [0, 1, 2].map((i) => ({ ph: i * 2.1, sp: 0.21 + i * 0.07 }));
+// the inside of the cup: square top, rounded bottom corners (same as render.js trayPath(WL, WT, .., CORNER_R, 0))
+export function cupInside(g, top = WT) {
+  const r = C.CORNER_R;
+  g.beginPath();
+  g.moveTo(WL, top); g.lineTo(WR, top);
+  g.lineTo(WR, WB - r); g.arcTo(WR, WB, WR - r, WB, r);
+  g.lineTo(WL + r, WB); g.arcTo(WL, WB, WL, WB - r, r);
+  g.closePath();
+}
 export function drawDark(g, world, R, time) {
   const W = g.canvas.width, H = g.canvas.height;
   if (!darkCv) darkCv = document.createElement("canvas");
@@ -298,7 +307,8 @@ export function drawDark(g, world, R, time) {
   d.setTransform(g.getTransform());
   const deep = world.dark >= 2;
   d.fillStyle = deep ? "rgba(3,2,10,0.975)" : "rgba(4,3,14,0.9)";
-  d.fillRect(WL, WT, WR - WL, WB - WT);
+  // the cup's own inside shape (rounded bottom corners), so the dark never pokes out past the rim
+  cupInside(d); d.fill();
   d.globalCompositeOperation = "destination-out";
   // the row up top is always lit
   const lg = d.createLinearGradient(0, WT, 0, 215);

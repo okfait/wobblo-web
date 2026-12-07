@@ -21,21 +21,22 @@ addRO({ "playtest": "test", "test passed!": "test trecut!", "next test": "următ
 
 export const PT = {};
 // bump SET (and change LIST) for a new round of testing. old results stay in the save under their own set number
-PT.SET = 1;
+PT.SET = 2;
 // exp = how hard Claude meant it to be: 1 easy · 2 medium · 3 hard · 4 very hard
+// set 2 (map v4): after set 1 said "too easy" -> tighter limits, bigger goals, row bombs, calm conveyor. 3 retests (127, 140, 200)
 PT.LIST = [
-  { n: 62, exp: 1 },   // tick tock: first bombs, make a 128
-  { n: 68, exp: 2 },   // tick tock: 27 merges against the clock
-  { n: 70, exp: 3 },   // tick tock boss: defuse with bombs coming in the row
-  { n: 73, exp: 2 },   // deep freeze: thaw 2 in only 10 throws
-  { n: 85, exp: 1 },   // gold rush: points against the clock
-  { n: 90, exp: 3 },   // gold rush boss: 13 golden merges
-  { n: 97, exp: 2 },   // moving parts: 3x 64 with a windmill
-  { n: 106, exp: 3 },  // lights out: clear a floor in the dark
-  { n: 115, exp: 2 },  // warp zone: 3x 32 with side portals
-  { n: 127, exp: 3 },  // conveyor: clear a floor in 10 throws on a flipping belt
-  { n: 140, exp: 4 },  // frozen fuses boss: bombs + ice + bombs in the row
-  { n: 200, exp: 4 },  // the factory boss: make a 1024
+  { n: 76, exp: 2 },   // deep freeze: 3x 64 with frozen blobs in the way
+  { n: 80, exp: 4 },   // deep freeze boss: thaw 3 tough frozen blobs
+  { n: 109, exp: 3 },  // lights out: points in pitch black
+  { n: 124, exp: 2 },  // conveyor: 4x 32 on the (now calm) belt
+  { n: 127, exp: 3 },  // conveyor: clear a 7-blob pile on a flipping belt (retest)
+  { n: 140, exp: 4 },  // frozen fuses boss: bombs + ice + bombs in the row (retest)
+  { n: 151, exp: 1 },  // golden storm opener: gold in heavy icy gravity
+  { n: 158, exp: 3 },  // golden storm: 11 gold with bombs in the wind
+  { n: 176, exp: 3 },  // warp speed: make a 256 against the clock with a portal
+  { n: 200, exp: 4 },  // the factory boss: make a 1024 (retest, way fewer throws)
+  { n: 230, exp: 4 },  // demolition boss: 5 bombs + stones + row bombs
+  { n: 265, exp: 3 },  // the gauntlet: 5x 64 in the dark with gold
 ];
 PT.EXP = ["", "easy", "medium", "hard", "very hard"];
 PT.EXP_COL = ["", "#5cf03a", "#3ec5ff", "#ff9a3c", "#ff4d5e"];

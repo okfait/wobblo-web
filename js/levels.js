@@ -48,7 +48,7 @@ LV.CHAPTERS = [
 ];
 LV.PER = 10;
 LV.COUNT = LV.CHAPTERS.length * LV.PER;
-LV.VERSION = 3; // bump when the level list / limits change (shows up in "copy my stats")
+LV.VERSION = 4; // bump when the level list / limits change (shows up in "copy my stats")
 
 // floor layouts (rows of blob levels, 0 = a "1"; a second row sits on top of the first)
 const FLOORS = {
@@ -69,7 +69,14 @@ const FLOORS = {
   steps: { name: "steps", rows: [[5, 4, 3, 2, 1, 0]] },
   twins: { name: "twins", rows: [[2, 6, 6, 2], [4, 5, 4]] },
   crown: { name: "crown", rows: [[4, 2, 4, 2, 4], [6, 3, 6]] },
+  // conveyor floors: every number only once, so the belt can't push two of the same together and merge them on their own
+  lineup: { name: "lineup", rows: [[1, 4, 2, 5, 3]] },
+  jumble: { name: "jumble", rows: [[5, 1, 3, 0, 4]] },
+  pile: { name: "pile", rows: [[6, 2, 4, 1], [3, 5, 0]] },
+  heap: { name: "heap", rows: [[5, 0, 3, 6], [2, 4, 1]] },
 };
+const BELT_FLOORS = ["lineup", "jumble", "steps", "pile", "heap"];
+const BIG_FLOORS = ["castle", "towers", "pyramid", "fortress", "sandwich", "bridge", "twins", "crown"];
 const FLOOR_KEYS = ["mountain", "checker", "castle", "towers", "walls", "pyramid", "valley", "guards", "fortress", "sandwich", "zigzag", "bridge", "steps", "twins", "crown"];
 
 // cup shapes: bars/pegs inside the cup, [x1, y1, x2, y2, radius]. Cup inside = x 22..502, y 24..540
@@ -225,28 +232,34 @@ function recipe(n) {
     feats.push(pick(r, pool));
   }
   // stones + floor layouts don't mix with every goal: floors for clear, stones on floor otherwise
-  if (tok === "clear") s.start = pick(r, FLOOR_KEYS);
-  else if (r() < 0.3 && !feats.includes("stone") && !feats.includes("bomb") && !feats.includes("ice")) s.start = "blobs";
+  const belt = feats.includes("belt");
+  // later clear levels get the bigger 2-row floors
+  if (tok === "clear") s.start = belt ? pick(r, BELT_FLOORS) : pick(r, T >= 12 ? BIG_FLOORS : FLOOR_KEYS);
+  else if (r() < 0.3 && !feats.includes("stone") && !feats.includes("bomb") && !feats.includes("ice")) s.start = belt ? pick(r, BELT_FLOORS) : "blobs";
 
   // goal size grows with the chapter
   const up = (T >= 12 ? 1 : 0) + (T >= 22 ? 1 : 0);
   if (tok === "make") s.v = Math.min(10, 7 + up + (late ? 1 : 0) + (boss ? 1 : 0) - (feats.includes("dark") ? 1 : 0) - (time ? 1 : 0));
-  else if (tok === "makeN") { s.v = 5 + (T >= 14 ? 1 : 0) + (late ? 1 : 0); s.n = 3 + (T >= 20 && !late ? 1 : 0); }
+  else if (tok === "makeN") { s.v = 5 + (T >= 14 ? 1 : 0) + (late ? 1 : 0); s.n = 3 + (T >= 10 && !late ? 1 : 0) + (T >= 22 ? 1 : 0); }
   else if (tok === "score") s.v = Math.round((1600 + T * 140 + p * 140 + (boss ? 900 : 0)) * (time ? 0.7 : 1) / 100) * 100;
   else if (tok === "merges") s.v = Math.round(20 + T * 0.55 + p * 0.5);
 
   const st = (x) => x;
   for (const f of feats) {
     if (f === "bomb") {
-      const k = Math.min(4, 1 + (p >= 3 ? 1 : 0) + (boss ? 1 : 0) + (T >= 20 ? 1 : 0));
-      const fuse = Math.max(5, Math.round(11 - T * 0.12 - p * 0.3)) + (tok === "bombs" ? 0 : 3);
+      const k = Math.min(5, 1 + (p >= 3 ? 1 : 0) + (boss ? 1 : 0) + (T >= 12 ? 1 : 0) + (T >= 22 ? 1 : 0));
+      const fuse = Math.max(5, Math.round(11 - T * 0.17 - p * 0.3)) + (tok === "bombs" ? 0 : 3);
       const b0 = 3 + Math.floor(r() * 2) + (T >= 15 ? 1 : 0);
-      s.bombs = SPOTS[k - 1].map((x, i) => [x, b0 + (i * 2) % 3, fuse + Math.floor(r() * 3)]);
-      // bombs in the row: only on bosses of bomb chapters (every 10th-ish new blob is a bomb)
-      if (boss && tok === "bombs") s.bombRow = [Math.max(8, 13 - Math.floor(T / 6)), Math.max(9, fuse + 1)];
+      // every starting bomb is a different number: two the same next to each other used to merge on their own
+      s.bombs = SPOTS[k - 1].map((x, i) => [x, b0 + [0, 2, 1, 3, 4][i], fuse + Math.floor(r() * 3)]);
+      // bombs in the row (every ~10th new blob is a bomb): bosses of bomb levels, and the later half of bomb levels from chapter 13
+      if (tok === "bombs" && (boss || (T >= 12 && p >= 4))) {
+        s.bombRow = [Math.max(7, 13 - Math.floor(T / 6) - (boss ? 0 : 1)), Math.max(9, fuse + 1)];
+        s.bombRowN = boss ? (T >= 12 ? 4 : 3) : 2;
+      }
     } else if (f === "ice") {
-      const k = Math.min(4, 2 + (late ? 1 : 0) + (T >= 18 ? 1 : 0));
-      const hp = 1 + (p >= 4 ? 1 : 0) + (T >= 17 ? 1 : 0);
+      const k = Math.min(5, 2 + (late ? 1 : 0) + (T >= 10 ? 1 : 0) + (T >= 18 ? 1 : 0));
+      const hp = 1 + (p >= 2 ? 1 : 0) + (T >= 14 ? 1 : 0) + (boss ? 1 : 0);
       s.ice = SPOTS[k - 1].map((x) => [x, 2 + Math.floor(r() * 4), hp]);
     } else if (f === "gold") {
       s.goldP = 0.2;
@@ -257,7 +270,8 @@ function recipe(n) {
       s.st = SPOTS[k - 1].map((x) => [x, 3 + Math.floor(r() * 2), hp]);
     } else if (f === "move") s.mov = MOVER_KEYS[(c * 3 + p) % MOVER_KEYS.length];
     else if (f === "portal") s.portal = PORTAL_KEYS[(c + p) % PORTAL_KEYS.length];
-    else if (f === "belt") { s.belt = Math.round(40 + T * 1.4 + p * 3) * (r() < 0.5 ? -1 : 1); if (late) s.beltFlip = 9 - Math.min(4, Math.floor(T / 7)); }
+    // belt speed in px/s (the cup is 480 wide): 32 = a blob takes ~15s to ride across, 60 = ~8s. calm on purpose
+    else if (f === "belt") { s.belt = Math.min(60, Math.round(32 + (T - 12) * 1.2 + p * 1.5)) * (r() < 0.5 ? -1 : 1); if (late) s.beltFlip = 9 - Math.min(4, Math.floor(T / 7)); }
     else if (f === "shape") s.shape = SHAPE_KEYS[(c + p) % SHAPE_KEYS.length];
     else if (f === "wx") s.wx = WX_SETS[(c * 2 + p) % WX_SETS.length];
     else if (f === "cup") s.cup = CUP_KEYS[(c * 5 + p) % CUP_KEYS.length];
@@ -277,7 +291,7 @@ function makeDef(n) {
   const d = {
     n, chapter: c, boss: p === LV.PER - 1, kind: s.k, seed: n * 7717 + 11, limitKind: s.t ? "time" : "throws", start: s.start,
     cup: s.cup || null, shape: s.shape || null, wx: s.wx || [], st: s.st ? s.st.map((a) => a.slice()) : null,
-    bombs: s.bombs ? s.bombs.map((a) => a.slice()) : null, bombRow: s.bombRow || null, ice: s.ice ? s.ice.map((a) => a.slice()) : null,
+    bombs: s.bombs ? s.bombs.map((a) => a.slice()) : null, bombRow: s.bombRow || null, bombRowN: s.bombRowN || 3, ice: s.ice ? s.ice.map((a) => a.slice()) : null,
     goldP: s.goldP || 0, mov: s.mov || null, portal: s.portal || null, belt: s.belt || 0, beltFlip: s.beltFlip || 0, dark: s.dark || 0,
   };
   if (s.k === "make") d.lv = s.v;
@@ -295,14 +309,15 @@ function makeDef(n) {
     else if (d.kind === "gold") d.gold = Math.max(2, d.gold - 2);
     if (d.st) for (const a of d.st) a[2] = Math.max(1, a[2] - 1);
     if (d.ice) for (const a of d.ice) a[2] = Math.max(1, a[2] - 1);
-    if (d.bombs) for (const a of d.bombs) a[2] += 3;
-    d.bombRow = null;
+    // bombs: longer fuses, and one bomb fewer from the row (the row bombs stay, they're what makes bomb levels tense)
+    if (d.bombs) for (const a of d.bombs) a[2] += 2;
+    if (d.bombRow) { d.bombRowN--; d.bombRow = [d.bombRow[0] + 1, d.bombRow[1] + 2]; if (d.bombRowN < 1) d.bombRow = null; }
   }
   // combos (js/combo.js) give x2..x5 points: on average ~1.3-1.4x more score, so score goals go up to match
   if (d.kind === "score") d.score = Math.round(d.score * LV.COMBO_SCORE / 50) * 50;
   if (FLOORS[s.start]) { d.floor = FLOORS[s.start]; d.marks = d.floor.rows.flat().length; }
   if (d.st) d.stones = d.st.length;
-  if (d.kind === "bombs") d.bombsN = d.bombs.length + (d.bombRow ? 3 : 0); // bosses: the row keeps sending more
+  if (d.kind === "bombs") d.bombsN = d.bombs.length + (d.bombRow ? d.bombRowN : 0); // bosses: the row keeps sending more
   if (d.kind === "ice") d.iceN = d.ice.length;
   d.limit = LIMITS[n] || (d.limitKind === "time" ? 120 : 40);
   d.reward = 30 + Math.min(n, 120) * 6 + Math.max(0, n - 120) * 2 + (d.boss ? 100 + c * 10 : 0);

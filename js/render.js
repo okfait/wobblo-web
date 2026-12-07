@@ -1,7 +1,7 @@
 // Draws the Wobblo world on a canvas (ported from the Roblox Renderer: same cup, same blob look,
 // skins, merge effects + the glass shockwave). Everything is drawn in game units.
 import { C } from "./config.js";
-import { drawTwistBg, drawStoneMarks, drawMark, STONE, drawPortals, drawBelt, drawHubs, drawBlobExtra, drawDark } from "./twists.js";
+import { drawTwistBg, drawStoneMarks, drawMark, STONE, drawPortals, drawBelt, drawHubs, drawBlobExtra, drawDark, cupInside } from "./twists.js";
 import { stepTrails, drawTrails } from "./trails.js";
 
 const CW = C.CW, CH = C.CH, BEAD = C.BEAD;
@@ -482,7 +482,7 @@ export class Renderer {
       for (const l of this.lights) l.t -= dt;
       this.lights = this.lights.filter((l) => l.t > 0);
       if (world.dark && !this.lite) drawDark(g, world, this, this.tt);
-      else if (world.dark) { g.save(); g.fillStyle = "rgba(4,3,14,0.75)"; g.fillRect(C.WL, 215, C.WR - C.WL, C.WB - 215); g.restore(); }
+      else if (world.dark) { g.save(); g.fillStyle = "rgba(4,3,14,0.75)"; cupInside(g, 215); g.fill(); g.restore(); }
       this.drawDots(world, ui);
       if (ui.sel && ui.dragging) this.drawAim(ui.sel, ui.aim);
     }
