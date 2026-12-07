@@ -13,6 +13,7 @@ import { buildMap, openCard, closeCard, blobCanvas, cardOpen } from "./saga.js";
 import { Tut } from "./tutorial.js";
 import { SP, makeWheel } from "./spin.js";
 import { ghostOut, stagger } from "./fx.js";
+import { buildLogo, iconBtn } from "./home.js";
 import { LANG, setLang, tr } from "./i18n.js";
 import { H, setHaptics } from "./haptics.js";
 
@@ -1425,46 +1426,57 @@ function view(v, keepScroll) {
   refreshChips();
 
   if (v === "main") {
+    // home: big "play level N" pill, endless + daily cup side by side, then round icon buttons
+    buildLogo($("logo"), look(), C.VERSION);
     if (gameActive) add(mkPill(mode === "level" && lvl ? "resume level " + lvl.d.n : "resume", resume, "var(--green)"));
-    const lp = mkPill("levels", () => view("levels"), "#c56cff", "quest_check", "rec_medal");
+    const nextN = Math.min(LV.COUNT, levelsDone() + 1), allDone = levelsDone() >= LV.COUNT;
+    const lp = mkPill(allDone ? "levels" : "play level " + nextN, () => {
+      view("levels");
+      if (!allDone) setTimeout(() => { if (curView === "levels" && !cardOpen()) levelCard(nextN); }, 380);
+    }, null, "mode_drop", "rec_medal");
+    lp.classList.add("playBig");
     const st = document.createElement("small");
     st.className = "sub";
-    st.textContent = levelsDone() + "/" + LV.COUNT + "  ·  " + starsTotal() + " ★";
+    st.textContent = allDone ? "all " + LV.COUNT + " done  ·  " + starsTotal() + " ★" : LV.CHAPTERS[LV.get(nextN).chapter].name + "  ·  " + starsTotal() + " ★";
     lp.querySelector("span").appendChild(st);
+    const gl = document.createElement("i"); gl.className = "glint"; lp.prepend(gl);
     lp.id = "levelsPill";
     onLevelsPill(lp);
     add(lp);
-    add(mkPill(gameActive ? "endless  ·  new game" : "endless", () => view("mode"), "var(--green)", "play_pile", "play_land"));
-    const dInfo = D.info(D.today());
+    const modes = document.createElement("div");
+    modes.className = "row2 modes";
+    const ep = mkPill("endless", () => view("mode"), "var(--green)", "mode_pile");
+    const es = document.createElement("small"); es.className = "sub";
+    es.textContent = gameActive && mode !== "level" ? "new game" : "best " + Math.max(save.best.blobs, save.best.empty).toLocaleString("en-US");
+    ep.querySelector("span").appendChild(es);
     const playedToday = save.daily.day === D.today() && save.daily.played;
-    add(mkPill(playedToday ? "daily cup  ·  done" : "daily cup", () => view("daily"), "var(--pink)", "daily_sun", "daily_glass"));
+    const dp = mkPill("daily cup", () => view("daily"), "var(--pink)", "daily_sun");
+    const ds = document.createElement("small"); ds.className = "sub";
+    ds.textContent = playedToday ? "done" : "1 try today";
+    dp.querySelector("span").appendChild(ds);
+    if (!playedToday) { const d = document.createElement("span"); d.className = "dot new"; dp.appendChild(d); }
+    modes.append(ep, dp);
+    add(modes);
     // daily spin: a red dot when today's spin is waiting; pops up by itself once a day (after the tutorial)
     const si = spinInfo();
-    const spp = mkPill("daily spin", () => spinCard(), "var(--gold)", "coin_chest", "p_flame");
-    spp.classList.add("spinPill");
-    const ssub = document.createElement("small");
-    ssub.className = "sub";
-    ssub.textContent = si.done ? "next spin in " + Q.left(Q.period("d")[1]) : si.golden ? "golden spin ready!" : "day " + si.day + " streak  ·  ready!";
-    spp.querySelector("span").appendChild(ssub);
-    if (!si.done) { const dd = document.createElement("span"); dd.className = "dot"; dd.textContent = "!"; spp.appendChild(dd); spp.classList.add("ready"); }
-    add(spp);
+    const nq = questsReady();
+    const icons = document.createElement("div");
+    icons.className = "icoRow";
+    const go = (fn) => () => { unlockAudio(); sfx("click"); fn(); };
+    const spb = iconBtn("spin", "coin_chest", "var(--gold)", go(() => spinCard()), si.done ? null : true);
+    spb.classList.add("spinIco");
+    icons.append(
+      iconBtn("shop", "shop_bag", "var(--gold)", go(() => view("shop"))),
+      spb,
+      iconBtn("quests", "quest_scroll", "var(--orange)", go(() => view("quests")), nq > 0 ? nq : null),
+      iconBtn("records", "board_trophy", "var(--blue)", go(() => view("records"))),
+      iconBtn("settings", "gear", "#a9a9b4", go(() => view("settings"))),
+    );
+    add(icons);
     if (!si.done && save.tut && !gameActive && spinAutoDay !== si.today) {
       spinAutoDay = si.today;
       setTimeout(() => { if (curView === "main" && $("menu").classList.contains("show") && !cardOpen() && !spinInfo().done) spinCard(); }, 650);
     }
-    add(gap());
-    add(mkPill("shop", () => view("shop"), "var(--gold)", "shop_bag", "shop_coins"));
-    const qp = mkPill("quests", () => view("quests"), "var(--orange)", "quest_scroll", "quest_check");
-    const nq = questsReady();
-    if (nq > 0) { const d = document.createElement("span"); d.className = "dot"; d.textContent = nq; qp.appendChild(d); }
-    add(qp);
-    add(mkPill("records", () => view("records"), "var(--blue)", "rec_medal", "rec_watch"));
-    add(gap());
-    const r2 = document.createElement("div");
-    r2.className = "row2";
-    r2.append(mkPill("how to play", () => view("howto")), mkPill("settings", () => view("settings")));
-    add(r2);
-    void dInfo;
   } else if (v === "levels") {
     showMap();
   } else if (v === "mode") {
@@ -1548,6 +1560,7 @@ function view(v, keepScroll) {
       return p;
     };
     add(head("settings", "#9a9a9a"));
+    add(mkPill("how to play", () => view("howto"), "var(--text)", "hand_tap"));
     const vol = Number(s.vol);
     add(row("sound", vol === 0 ? "off" : vol + "%", "vol", vol === 0 ? "var(--grey)" : "var(--green)"));
     const on = s.perf === "on" || (s.perf === "auto" && autoLite);
@@ -1579,7 +1592,7 @@ function view(v, keepScroll) {
     ].forEach((t) => add(mkPill(t, null, "#bdbdbd")));
     list.querySelectorAll(".pill").forEach((p) => { if (p !== tp) p.classList.add("small"); });
     add(gap());
-    add(mkPill("back", () => view("main")));
+    add(mkPill("back", () => view("settings")));
   }
   if (changed) { list.classList.remove("pop"); void list.offsetWidth; list.classList.add("pop"); stagger(list); }
 }
