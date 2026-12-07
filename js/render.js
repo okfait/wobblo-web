@@ -69,6 +69,14 @@ function pill(g, x, y, w, h) {
 // side pad: a plain circle whose centre sits on (or behind, when pushed in) the wall.
 // the cup clips it, so you see a clean round half-circle poking out
 // ease out with overshoot (0..1 -> 0..1, peaks a bit above 1)
+// bomb body: dark iron with a soft top-left sheen (whitens for a moment when its fuse ticks)
+function bombFill(g, cx, cy, r, flash) {
+  const gr = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.05, cx, cy, max(1, r));
+  gr.addColorStop(0, lerpHex("#5a5d6e", "#ffffff", flash * 0.6));
+  gr.addColorStop(0.35, lerpHex("#2b2d38", "#ffffff", flash * 0.45));
+  gr.addColorStop(1, lerpHex("#101117", "#ffffff", flash * 0.3));
+  return gr;
+}
 function backOut(p, k = 1.7) { const q = p - 1; return 1 + q * q * ((k + 1) * q + k); }
 
 function padPath(g, k, bx) {
@@ -655,8 +663,10 @@ export class Renderer {
     g.lineWidth = 2 * ow;
     g.strokeStyle = edge;
     g.stroke();
-    // inside
-    if (sk.grad && b.flash <= 0) {
+    // inside (a bomb is a dark iron ball; its skin keeps the size colour so you can still match it)
+    const bombOn = b.bomb > 0;
+    if (bombOn) g.fillStyle = bombFill(g, cx, cy, maxR, b.flash > 0 ? 1 - Math.pow(1 - b.flash / b.flashMax, 1.7) : 0);
+    else if (sk.grad && b.flash <= 0) {
       const [to, amt] = sk.grad;
       const gr = g.createRadialGradient(cx, cy, 0, cx, cy, max(1, maxR));
       gr.addColorStop(0, lerpHex(v.fillCol, to, amt));
@@ -669,7 +679,7 @@ export class Renderer {
     g.lineWidth = 2 * BEAD;
     g.strokeStyle = col;
     g.stroke();
-    if (sk.see) {
+    if (sk.see && !bombOn) {
       // see-through: a dark line just inside leaves only a thin coloured ring
       const off = C.SEE_RING;
       g.beginPath();
@@ -684,7 +694,7 @@ export class Renderer {
       g.stroke();
     }
     const along = (d, i) => [cx + (x[i] - cx) * d, cy + (y[i] - cy) * d];
-    if (sk.ring2) {
+    if (sk.ring2 && !bombOn) {
       g.beginPath();
       for (let i = 0; i < n; i += 2) {
         const [px, py] = along(0.74, i);
@@ -695,14 +705,14 @@ export class Renderer {
       g.strokeStyle = sk.ring2 === true ? v.col : sk.ring2;
       g.stroke();
     }
-    if (sk.spots) {
+    if (sk.spots && !bombOn) {
       g.fillStyle = typeof sk.spots === "string" ? sk.spots : lerpHex(v.col, "#000000", 0.38);
       for (const s of SPOTS) {
         const [px, py] = along(s[1], floor(s[0] * n) % n);
         g.beginPath(); g.arc(px, py, s[2] * maxR / 2, 0, 2 * PI); g.fill();
       }
     }
-    if (sk.stars) {
+    if (sk.stars && !bombOn) {
       STARS.forEach((s, k) => {
         const [px, py] = along(s[1], floor(s[0] * n) % n);
         const sz = max(3, s[2] * maxR) / 2;
@@ -710,7 +720,7 @@ export class Renderer {
         g.beginPath(); g.moveTo(px, py - sz); g.lineTo(px + sz, py); g.lineTo(px, py + sz); g.lineTo(px - sz, py); g.closePath(); g.fill();
       });
     }
-    if (sk.facets) {
+    if (sk.facets && !bombOn) {
       g.lineWidth = 1.6;
       g.strokeStyle = lerpHex(v.col, "#ffffff", 0.55);
       g.beginPath();
@@ -746,11 +756,11 @@ export class Renderer {
     // number (+ eyes): turns with the blob, slowly pulled back to straight
     const la = b.onBar ? 0 : (v.la == null ? b.ang : v.la);
     const dim = !isSel && (b.onBar || b.fresh > 0) && !still;
-    const lblCol = sk.label || (sk.see ? "#ffffff" : "#000000");
+    const lblCol = bombOn ? "#ffffff" : sk.label || (sk.see ? "#ffffff" : "#000000");
     g.save();
     g.translate(cx, cy);
     g.rotate(la);
-    if (sk.eyes) {
+    if (sk.eyes && !bombOn) {
       const r = b.rr;
       const up = b.onBar ? 11 : min(r * 0.5, 13 + r * 0.18);
       const side = b.onBar ? 9 : min(r * 0.32, 7 + r * 0.12);
@@ -1172,7 +1182,14 @@ function drawFloater(g, kind, s, col, t) {
   else if (kind === "tri") { g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.9, s * 0.65); g.lineTo(-s * 0.9, s * 0.65); g.closePath(); g.stroke(); }
   else if (kind === "drop") { g.beginPath(); g.moveTo(0, -s); g.quadraticCurveTo(s * 0.75, s * 0.1, 0, s * 0.7); g.quadraticCurveTo(-s * 0.75, s * 0.1, 0, -s); g.stroke(); }
   else if (kind === "rock") { g.fillStyle = "#77778a"; g.beginPath(); [[-0.9, -0.2], [-0.4, -0.85], [0.5, -0.7], [0.95, 0.1], [0.4, 0.8], [-0.6, 0.7]].forEach(([x, y], i) => i ? g.lineTo(x * s, y * s) : g.moveTo(x * s, y * s)); g.closePath(); g.fill(); }
-  else if (kind === "bomb") { circ(0, s * 0.15, s * 0.75, true); g.beginPath(); g.moveTo(s * 0.45, -s * 0.4); g.quadraticCurveTo(s * 0.8, -s * 1.0, s * 1.1, -s * 0.9); g.stroke(); g.fillStyle = "#ffd84a"; circ(s * 1.1, -s * 0.9, s * (0.18 + 0.08 * sin(t * 9)), true); }
+  else if (kind === "bomb") {
+    // little cartoon bomb: dark ball, chapter-coloured rim, grey cap, rope fuse, spark
+    g.fillStyle = "#1b1c24"; circ(0, s * 0.15, s * 0.75, true); circ(0, s * 0.15, s * 0.75);
+    g.save(); g.translate(s * 0.38, -s * 0.42); g.rotate(0.6); g.fillStyle = "#8d91a3"; g.fillRect(-s * 0.22, -s * 0.13, s * 0.44, s * 0.26); g.restore();
+    g.strokeStyle = "#d9b27a"; g.lineWidth = Math.max(1.2, s * 0.1);
+    g.beginPath(); g.moveTo(s * 0.5, -s * 0.58); g.quadraticCurveTo(s * 0.62, -s * 1.05, s * 1.05, -s * 0.95); g.stroke();
+    g.fillStyle = "#ffd84a"; circ(s * 1.05, -s * 0.95, s * (0.2 + 0.08 * sin(t * 9)), true);
+  }
   else if (kind === "flake") { g.strokeStyle = "#cfefff"; for (let i = 0; i < 3; i++) { g.rotate(PI / 3); g.beginPath(); g.moveTo(-s, 0); g.lineTo(s, 0); g.moveTo(s * 0.55, 0); g.lineTo(s * 0.8, -s * 0.25); g.moveTo(s * 0.55, 0); g.lineTo(s * 0.8, s * 0.25); g.stroke(); } }
   else if (kind === "coin") { g.fillStyle = "#ffcf40"; g.strokeStyle = "#ffcf40"; circ(0, 0, s * 0.8); circ(0, 0, s * 0.5); g.beginPath(); g.moveTo(0, -s * 0.28); g.lineTo(0, s * 0.28); g.stroke(); }
   else if (kind === "gear") { const n = 8; g.beginPath(); for (let i = 0; i < n * 2; i++) { const a = i / (n * 2) * 2 * PI, r = i % 2 ? s * 0.72 : s; g.lineTo(cos(a) * r, sin(a) * r); } g.closePath(); g.stroke(); circ(0, 0, s * 0.3); }

@@ -203,26 +203,86 @@ export function drawBlobExtra(g, b, time) {
     }
     g.restore();
   }
-  if (b.bomb > 0) {
-    g.save();
-    const low = b.bomb <= 3;
-    const p = 0.5 + 0.5 * sin(time * (low ? 14 : 6));
-    ringAt(g, b, 1, 4);
-    g.lineWidth = 4 + p * 2; g.strokeStyle = "rgba(255,60,80," + (0.55 + 0.45 * p).toFixed(3) + ")"; g.stroke();
-    // fuse badge (top right, stays upright)
-    const bx = b.cx + b.rr * 0.62, by = b.cy - b.rr * 0.62;
-    g.fillStyle = "#16161c"; g.beginPath(); g.arc(bx, by, 15, 0, 2 * PI); g.fill();
-    g.lineWidth = 3; g.strokeStyle = low ? "#ff3d55" : "#ff9a3c"; g.stroke();
-    // spark on top
-    const sx = bx + 9, sy = by - 13, ss = 4 + 3 * p;
-    g.fillStyle = "#ffd84a"; g.beginPath(); g.arc(sx, sy, ss, 0, 2 * PI); g.fill();
-    g.fillStyle = "#ffffff"; g.beginPath(); g.arc(sx, sy, ss * 0.45, 0, 2 * PI); g.fill();
-    g.fillStyle = low ? "#ff6b7d" : "#ffffff";
-    g.font = "900 17px " + '"Montserrat", system-ui, sans-serif';
-    g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText(String(b.bomb), bx, by + 1);
-    g.restore();
+  if (b.bomb > 0) drawBomb(g, b, time);
+}
+
+// a real cartoon bomb: iron body (drawn in render.js), metal cap on top, a rope fuse that burns
+// shorter every throw, a fizzing spark at its end and the throws-left count by the spark
+function drawBomb(g, b, time) {
+  const low = b.bomb <= 3;
+  const frac = Math.max(0, Math.min(1, b.bomb / (b.bombMax || b.bomb)));
+  const r = b.rr;
+  g.save();
+  // danger: red glow round the skin, faster + stronger when nearly out
+  if (low) {
+    const p = 0.5 + 0.5 * sin(time * 12);
+    ringAt(g, b, 1, 5);
+    g.lineWidth = 3 + p * 3; g.strokeStyle = "rgba(255,60,80," + (0.45 + 0.5 * p).toFixed(3) + ")"; g.stroke();
   }
+  // where the cap sits: the skin point up and a bit to the right (stays upright while the blob rolls)
+  const A0 = -PI / 2 + 0.42;
+  let best = 0, bd = 9;
+  for (let i = 0; i < b.n; i++) {
+    const a = Math.atan2(b.y[i] - b.cy, b.x[i] - b.cx);
+    let d = abs(a - A0); if (d > PI) d = 2 * PI - d;
+    if (d < bd) { bd = d; best = i; }
+  }
+  const ux = cos(A0), uy = sin(A0), px = b.cx + (b.x[best] - b.cx) * 0.93, py = b.cy + (b.y[best] - b.cy) * 0.93;
+  const cw = Math.max(15, Math.min(28, r * 0.5)), ch = Math.max(9, Math.min(15, r * 0.27));
+  // cap (metal collar)
+  g.save();
+  g.translate(px + ux * ch * 0.35, py + uy * ch * 0.35);
+  g.rotate(A0 + PI / 2);
+  const cg = g.createLinearGradient(-cw / 2, 0, cw / 2, 0);
+  cg.addColorStop(0, "#5b5f70"); cg.addColorStop(0.35, "#c9ccd8"); cg.addColorStop(1, "#3c3f4c");
+  g.beginPath(); g.roundRect(-cw / 2, -ch / 2, cw, ch, 3.5);
+  g.lineWidth = 4.5; g.strokeStyle = "#000000"; g.stroke();
+  g.fillStyle = cg; g.fill();
+  g.restore();
+  // fuse rope: curls out of the cap, shorter every throw
+  const sx = px + ux * ch * 0.85, sy = py + uy * ch * 0.85;
+  const L = (10 + (24 + r * 0.25) * frac);
+  const nx = -uy, ny = ux; // sideways
+  const pts = [];
+  const SEG = 12;
+  for (let k = 0; k <= SEG; k++) {
+    const t = k / SEG;
+    const curl = sin(t * PI * 1.15) * L * 0.32;
+    pts.push([sx + ux * t * L + nx * curl, sy + uy * t * L + ny * curl]);
+  }
+  const rope = () => { g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); };
+  g.lineCap = "round"; g.lineJoin = "round";
+  rope(); g.lineWidth = 7; g.strokeStyle = "#000000"; g.stroke();
+  rope(); g.lineWidth = 3.6; g.strokeStyle = "#d9b27a"; g.stroke();
+  // little twists on the rope
+  g.strokeStyle = "#8a6a3e"; g.lineWidth = 1.4;
+  for (let k = 1; k < SEG; k += 2) {
+    const [x, y] = pts[k];
+    g.beginPath(); g.moveTo(x - nx * 1.6 - ux * 1.2, y - ny * 1.6 - uy * 1.2); g.lineTo(x + nx * 1.6 + ux * 1.2, y + ny * 1.6 + uy * 1.2); g.stroke();
+  }
+  // spark: glow, flickering rays, hot white core
+  const [ex, ey] = pts[SEG];
+  const fl = 0.5 + 0.5 * sin(time * (low ? 31 : 19)) * sin(time * 7.3 + b.id);
+  const R0 = (low ? 15 : 11) + fl * 4;
+  const gl = g.createRadialGradient(ex, ey, 0, ex, ey, R0 * 1.6);
+  gl.addColorStop(0, low ? "rgba(255,120,90,0.85)" : "rgba(255,200,90,0.8)");
+  gl.addColorStop(1, "rgba(255,120,40,0)");
+  g.fillStyle = gl; g.beginPath(); g.arc(ex, ey, R0 * 1.6, 0, 2 * PI); g.fill();
+  g.strokeStyle = low ? "#ff8a6a" : "#ffd84a"; g.lineWidth = 2;
+  for (let k = 0; k < 8; k++) {
+    const a = k / 8 * 2 * PI + time * 3 + (k % 2) * 0.3;
+    const l = R0 * (0.55 + 0.45 * abs(sin(time * 17 + k * 2.1)));
+    g.beginPath(); g.moveTo(ex + cos(a) * 3, ey + sin(a) * 3); g.lineTo(ex + cos(a) * l, ey + sin(a) * l); g.stroke();
+  }
+  g.fillStyle = "#ffffff"; g.beginPath(); g.arc(ex, ey, 3.4 + fl * 1.2, 0, 2 * PI); g.fill();
+  // throws left: next to the spark
+  const tx = ex + 15, ty = ey - 4;
+  g.font = "900 17px " + '"Montserrat", system-ui, sans-serif';
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = 5; g.strokeStyle = "#000000"; g.strokeText(String(b.bomb), tx, ty + 1);
+  g.fillStyle = low ? "#ff6b7d" : "#ffffff";
+  g.fillText(String(b.bomb), tx, ty + 1);
+  g.restore();
 }
 
 // lights out: the cup is dark, only lit by the row, flying blobs, merges, gold + bombs (+ a few fireflies)
