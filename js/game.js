@@ -1386,6 +1386,9 @@ function gap() { const g = document.createElement("div"); g.className = "gap"; r
 function textLine(t) { const d = document.createElement("div"); d.className = "text"; d.textContent = t; return d; }
 function head(t, color) { const d = document.createElement("div"); d.className = "head"; d.textContent = t; if (color) d.style.color = color; return d; }
 
+// the big "levels" entry on the home screen. hook for long-press stuff (tester mode etc), called every time view("main") builds it
+function onLevelsPill(el) { void el; }
+
 let curView = "main";
 function showMenu(on) {
   $("menu").classList.toggle("show", on);
@@ -1428,6 +1431,8 @@ function view(v, keepScroll) {
     st.className = "sub";
     st.textContent = levelsDone() + "/" + LV.COUNT + "  ·  " + starsTotal() + " ★";
     lp.querySelector("span").appendChild(st);
+    lp.id = "levelsPill";
+    onLevelsPill(lp);
     add(lp);
     add(mkPill(gameActive ? "endless  ·  new game" : "endless", () => view("mode"), "var(--green)", "play_pile", "play_land"));
     const dInfo = D.info(D.today());
