@@ -77,7 +77,19 @@ function padPath(g, k, bx) {
 }
 
 const labelCache = new Map();
-const INTRO_SET = 0.32, INTRO_PLAY = 0.8, INTRO_END = 1.9;
+// new cup intro v3: the cup shows up small and drifts down loose (sways a bit, like it's floating),
+// then a "magnifier" catches it: it zooms up to full size while gliding back to the centre and settles slowly.
+// DRIFT = end of the free drift (start sound plays here), MAG = how long the zoom-in takes
+const DRIFT = 0.6, MAG = 0.85;
+const INTRO_SET = DRIFT, INTRO_PLAY = 1.3, INTRO_END = 2.15;
+const I_S0 = 0.56, I_S1 = 0.6;            // cup size while drifting (grows a hair)
+const I_Y0 = -0.26 * CH, I_Y1 = 0.24 * CH; // drift from above the middle down toward the bottom
+// quintic hermite basis: from (value, speed) to rest at 0 with no jerk at the end
+const hP = (u) => 1 - u * u * u * (10 - 15 * u + 6 * u * u);
+const hV = (u) => u - u * u * u * (6 - 8 * u + 3 * u * u);
+// 0..1 ease with flat start + flat end: it stays small while it dips to the bottom, then zooms up as it glides home
+const magE = (u) => u * u * u * (10 - 15 * u + 6 * u * u);
+const reduceMo = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export class Renderer {
   constructor(canvas) {
@@ -108,7 +120,45 @@ export class Renderer {
   // new level: the cup rises in softly, the blobs pop in one after another (left to right),
   // the level name types itself in with a coloured chapter tag under it, then floats away.
   startIntro(title, sub, subCol) {
-    this.intro = { t: 0, title, sub, subCol, landed: false, order: null };
+    this.intro = { t: 0, title, sub, subCol, landed: false, order: null, still: reduceMo(), x: 0, y: 0, r: 0, s: 1, mag: 0 };
+  }
+  // how much of the dip fits: on phones there's room under the cup, on wide screens the cup is nearly
+  // full height, so the dip gets smaller there instead of the cup sliding off the bottom of the screen
+  introRoom(I) {
+    const vh = this.cv.clientHeight || innerHeight;
+    const room = (vh - (this.oy + CH * this.scale)) / this.scale + 0.04 * CH;   // arena units free under the cup
+    const vy = (I_Y1 - I_Y0) * 1.35 / DRIFT;
+    let worst = 0;
+    for (let u = 0; u <= 1; u += 0.02) {
+      const y = I_Y1 * hP(u) + vy * MAG * hV(u), sc = I_S1 + (1 - I_S1) * magE(u);
+      worst = max(worst, y - CH / 2 * (1 - sc));          // how far the cup's bottom goes past its home spot
+    }
+    return worst > 0 ? max(0.35, min(1, room / worst)) : 1;
+  }
+  // where the cup is during the intro: offset from its home (arena units), tilt, size, and how far the zoom is (0..1)
+  introPose(I) {
+    const t = I.t;
+    if (I.still) { I.x = 0; I.y = 0; I.r = 0; I.s = 1; I.mag = min(1, t / (DRIFT + MAG)); return; }
+    if (I.ky == null) I.ky = this.introRoom(I);
+    const W = 2 * PI / 1.15;                       // sway speed
+    const sway = (tt) => 15 * sin(W * tt - 0.6), tilt = (tt) => 0.055 * sin(W * tt + 0.5);
+    if (t < DRIFT) {
+      const q = t / DRIFT;
+      I.y = (I_Y0 + (I_Y1 - I_Y0) * Math.pow(q, 1.35)) * I.ky;   // falls a bit faster as it goes, but softly
+      I.x = sway(t); I.r = tilt(t);
+      I.s = I_S0 + (I_S1 - I_S0) * q;
+      I.mag = 0;
+      return;
+    }
+    const u = min(1, (t - DRIFT) / MAG), T = MAG;
+    // keep the speed it had at the end of the drift, so it carries on down a little, turns, and glides home
+    const vy = (I_Y1 - I_Y0) * 1.35 / DRIFT;
+    const vx = 15 * W * cos(W * DRIFT - 0.6), vr = 0.055 * W * cos(W * DRIFT + 0.5);
+    I.y = (I_Y1 * hP(u) + vy * T * hV(u)) * I.ky;
+    I.x = sway(DRIFT) * hP(u) + vx * T * hV(u);
+    I.r = tilt(DRIFT) * hP(u) + vr * T * hV(u);
+    I.mag = magE(u);
+    I.s = I_S1 + (1 - I_S1) * I.mag;
   }
   get introOn() { return !!this.intro && this.intro.t < INTRO_PLAY; }
 
@@ -119,10 +169,7 @@ export class Renderer {
     if (I) {
       I.t += dt;
       const t = I.t;
-      const p = min(1, t / 0.5);
-      const s = 0.9 + 0.1 * backOut(p, 1.4);    // grows in with a small soft overshoot
-      sx = s; sy = s;
-      y = 28 * Math.pow(1 - p, 3);              // and drifts up into place
+      this.introPose(I);
       if (t >= INTRO_SET && !I.landed) { I.landed = true; if (this.onLand) this.onLand(); }
       if (t > INTRO_END) this.intro = null;
       any = true;
@@ -133,24 +180,24 @@ export class Renderer {
     L.vy += ((L.ty - L.y) * 160 - L.vy * 13) * f; L.y += L.vy * f;
     L.vr += ((L.tr - L.r) * 160 - L.vr * 13) * f; L.r += L.vr * f;
     if (abs(L.x) + abs(L.y) + abs(L.r) * 100 > 0.02) { x += L.x; y += L.y; r += L.r; any = true; }
-    return any ? { x, y, r, sx, sy } : null;
+    return any ? { x, y, r, sx, sy, I } : null;
   }
   // cup fade-in during the intro
   introAlpha() {
     const I = this.intro;
-    return I ? min(1, I.t / 0.28) : 1;
+    return I ? min(1, I.t / 0.3) : 1;
   }
   // per-blob pop-in scale during the intro (row first, left to right, then the ones already in the cup)
   introBlobScale(world, b) {
     const I = this.intro;
-    if (!I || I.t > 1.2) return 1;
+    if (!I || I.t > 1.5) return 1;
     if (!I.order) {
       const list = world.blobs.slice().sort((p, q) => (q.onBar ? 1 : 0) - (p.onBar ? 1 : 0) || p.cx - q.cx);
       I.order = new Map(list.map((bb, i) => [bb.id, i]));
     }
     const i = I.order.get(b.id);
     if (i == null) return 1;
-    const k = (I.t - (0.18 + min(i, 10) * 0.045)) / 0.28;
+    const k = (I.t - (DRIFT - 0.05 + min(i, 10) * 0.04)) / 0.28;   // they pop in as the zoom catches the cup
     return k <= 0 ? 0 : k >= 1 ? 1 : backOut(k, 2.2);
   }
 
@@ -219,14 +266,52 @@ export class Renderer {
       rise: 0.35 + random() * 0.4, life: 0, span: 9 + random() * 9, s: 16 + random() * 18, rot: random() * 6.28, spin: (random() - 0.5) * 0.5, ph: random() * 9, pick: random() };
   }
 
+  // lens feel: the edges of the screen are dark while the cup drifts and clear up as it zooms in
+  drawIntroVignette(g) {
+    const I = this.intro;
+    if (!I || this.fxOff || I.still || I.mag >= 1) return;
+    const W = this.cv.width, H = this.cv.height;
+    const a = 0.55 * min(1, I.t / 0.25) * (1 - I.mag);
+    if (a < 0.01) return;
+    const cx = W / 2, cy = H / 2, R1 = Math.hypot(W, H) / 2;
+    const gr = g.createRadialGradient(cx, cy, R1 * (0.3 + 0.45 * I.mag), cx, cy, R1);
+    gr.addColorStop(0, "rgba(0,0,0,0)");
+    gr.addColorStop(1, "rgba(0,0,0," + a.toFixed(3) + ")");
+    g.fillStyle = gr;
+    g.fillRect(0, 0, W, H);
+  }
+  // faint copies of the cup's outline, bigger, closing in on it while it zooms (like a lens focusing)
+  drawIntroEcho(g) {
+    const I = this.intro;
+    if (!I || this.fxOff || I.still || I.t < DRIFT || I.mag >= 0.995) return;
+    const u = min(1, (I.t - DRIFT) / MAG);
+    const a0 = 0.3 * min(1, u * 5) * (1 - I.mag);
+    const col = I.subCol && I.subCol[0] === "#" ? I.subCol : "#a0a0b8";
+    g.save();
+    g.strokeStyle = col;
+    for (let k = 1; k <= 2; k++) {
+      const e = 1 + 0.11 * k * (1 - I.mag);
+      g.save();
+      g.globalAlpha = a0 / k;
+      g.translate(CW / 2, CH / 2); g.scale(e, e); g.translate(-CW / 2, -CH / 2);
+      g.lineWidth = 5 / e;
+      trayPath(g, 0, 0, CW, CH, C.CORNER_R + 34, 16);
+      g.stroke();
+      g.restore();
+    }
+    g.restore();
+  }
+
   drawIntroGlow(g, dpr) {
     const I = this.intro;
-    if (!I || this.fxOff || I.t > 1.1) return;
-    const p = I.t / 1.1;
-    const cx = (this.ox + CW * this.scale / 2) * dpr, cy = (this.oy + CH * this.scale * 0.55) * dpr;
-    const R0 = CW * this.scale * dpr * (0.45 + 0.55 * (1 - Math.pow(1 - p, 2)));
+    if (!I || this.fxOff || I.t > DRIFT + MAG) return;
+    const p = I.t / (DRIFT + MAG);
+    // follows the cup while it moves
+    const cs = this.scale * I.s;
+    const cx = (this.ox + (CW / 2 + I.x) * this.scale) * dpr, cy = (this.oy + (CH / 2 + I.y) * this.scale + CH * cs * 0.05) * dpr;
+    const R0 = CW * cs * dpr * (0.6 + 0.35 * (1 - Math.pow(1 - p, 2)));
     const [r, gg, b] = hexRgb(I.subCol && I.subCol[0] === "#" ? I.subCol : "#8a8aa0");
-    const a = 0.32 * sin(PI * min(1, p * 1.25));
+    const a = 0.34 * sin(PI * min(1, p * 1.1));
     const gr = g.createRadialGradient(cx, cy, 0, cx, cy, R0);
     gr.addColorStop(0, "rgba(" + r + "," + gg + "," + b + "," + a + ")");
     gr.addColorStop(1, "rgba(" + r + "," + gg + "," + b + ",0)");
@@ -238,7 +323,7 @@ export class Renderer {
     const I = this.intro;
     if (!I || !I.title) return;
     const t = I.t;
-    const OUT0 = 1.38, OUT1 = INTRO_END - 0.05;
+    const OUT0 = 1.62, OUT1 = INTRO_END - 0.05;
     const out = t < OUT0 ? 0 : min(1, (t - OUT0) / (OUT1 - OUT0));
     const outE = out * out * (3 - 2 * out);
     const cx = (this.ox + CW * this.scale / 2) * dpr;
@@ -248,7 +333,7 @@ export class Renderer {
     g.textAlign = "left"; g.textBaseline = "middle";
     g.lineJoin = "round";
     // dark soft spot behind the words so they read over the blobs
-    const scrim = 0.6 * min(1, t / 0.2) * (1 - outE);
+    const scrim = 0.6 * min(1, max(0, t - 0.5) / 0.25) * (1 - outE);
     if (scrim > 0.01) {
       const R0 = fs * 3.2;
       const gr = g.createRadialGradient(cx, cy + fs * 0.3, 0, cx, cy + fs * 0.3, R0);
@@ -265,7 +350,7 @@ export class Renderer {
     let x = cx - total / 2;
     g.lineWidth = fs * 0.15;
     chars.forEach((c, i) => {
-      const k = (t - 0.1 - i * 0.035) / 0.32;
+      const k = (t - 0.62 - i * 0.035) / 0.32;
       if (k > 0) {
         const kk = min(1, k);
         const a = min(1, kk * 2.2) * (1 - outE);
@@ -283,7 +368,7 @@ export class Renderer {
     });
     // chapter tag: a coloured pill that stretches open under the title
     if (I.sub) {
-      const k = (t - 0.34) / 0.3;
+      const k = (t - 0.88) / 0.3;
       if (k > 0) {
         const kk = min(1, k);
         const sfs = fs * 0.34;
@@ -335,10 +420,20 @@ export class Renderer {
     g.fillRect(0, 0, W, H);
     this.drawAmbient(g, dpr, dt);
     if (ui.drawSides) ui.drawSides(g, dpr);
+    this.drawIntroVignette(g);
     this.drawIntroGlow(g, dpr);
     const s = this.scale * dpr;
     g.setTransform(s, 0, 0, s, (this.ox + this.jolt.x * this.scale) * dpr, (this.oy + this.jolt.y * this.scale) * dpr);
     const tf = this.cupTf(dt);
+    const I = tf && tf.I;
+    if (I && !I.still) {
+      // intro: move + zoom around the cup's middle
+      g.translate(CW / 2 + I.x, CH / 2 + I.y);
+      g.rotate(I.r);
+      g.scale(I.s, I.s);
+      g.translate(-CW / 2, -CH / 2);
+      this.drawIntroEcho(g);
+    }
     if (tf) {
       // pivot at the cup's bottom middle, so it squashes onto the ground and tilts like it's standing
       g.translate(CW / 2 + tf.x, CH + tf.y);
@@ -371,7 +466,10 @@ export class Renderer {
     this.drawWaves();
     this.drawFx();
     if (ui.drawPlate) ui.drawPlate(g);
+    // the big score under the cup fades in once the cup has zoomed in (so the dipping cup doesn't fight with it)
+    if (this.intro && !this.intro.still) g.globalAlpha = max(0, min(1, (this.intro.mag - 0.4) / 0.6));
     if (ui.drawTop) { g.setTransform(dpr, 0, 0, dpr, 0, 0); ui.drawTop(g); }
+    g.globalAlpha = 1;
     g.setTransform(1, 0, 0, 1, 0, 0);
     this.drawIntroText(g, dpr);
   }

@@ -388,7 +388,7 @@ function tutBumpers(on, t) {
 function tutFrame(dt) {
   if (!tut || !world) return;
   tut.t += dt;
-  if (tut.step === "wait" && state === "play" && !hudHold && !R.introOn && (!R.intro || R.intro.t > 1.5)) tutGo("aim");
+  if (tut.step === "wait" && state === "play" && !hudHold && !R.introOn && (!R.intro || R.intro.t > 1.7)) tutGo("aim");
   if (tut.step === "sensors") tutBumpers(true, tut.t);
   if (!T.on || state !== "play") return;
   const b = world.sel || world.blobs.find((q) => q.onBar);
@@ -466,7 +466,7 @@ function startGame(m, n, opt) {
   updateDailyHud();
   lastBump = [0, 0]; foldT = [-9, -9];
   leanOff();
-  // new cup: it rises in, blobs pop in, the level name types in (input waits ~0.8s)
+  // new cup: drifts down small, zooms up into the middle, blobs pop in, the level name types in (input waits ~1.3s)
   let title = null, sub = null, subCol = null;
   if (m === "level") {
     const ch = LV.CHAPTERS && LV.CHAPTERS[lvl.d.chapter];
@@ -989,7 +989,7 @@ R.onLand = () => {
 
 // ---- level HUD intro: the two tiles show up big in the middle of the cup, hang there for a beat,
 // then swoop on a curve up to their normal spots. the timer (and throwing) only starts once they've landed.
-const HUD_AT = 1.45; // seconds into the cup intro (the "level N" title is fading out by then)
+const HUD_AT = 1.7; // seconds into the cup intro (the "level N" title is fading out by then)
 let hudHold = false, hudAnims = null;
 function hudReset(on) {
   if (hudAnims) hudAnims.forEach((a) => a.cancel());
