@@ -77,6 +77,17 @@ function bombFill(g, cx, cy, r, flash) {
   gr.addColorStop(1, lerpHex("#101117", "#ffffff", flash * 0.3));
   return gr;
 }
+// rainbow blob: soft diagonal rainbow stripes
+function rainbowFill(g, cx, cy, r, t) {
+  const k = max(1, r);
+  const gr = g.createLinearGradient(cx - k, cy - k, cx + k, cy + k);
+  const n = RAINBOW.length;
+  for (let i = 0; i <= n; i++) {
+    const p = i / n;
+    gr.addColorStop(p, lerpHex(RAINBOW[i % n], "#ffffff", 0.25));
+  }
+  return gr;
+}
 function backOut(p, k = 1.7) { const q = p - 1; return 1 + q * q * ((k + 1) * q + k); }
 
 function padPath(g, k, bx) {
@@ -646,6 +657,12 @@ export class Renderer {
       col = lerpHex(v.col, "#ffffff", w * 0.85);
       fillCol = lerpHex(v.fillCol, "#ffffff", w * 0.85);
     }
+    // rainbow blob (booster): skin colour runs through the rainbow
+    const wild = !!b.wild;
+    if (wild) {
+      const h = ((this.tt || 0) * 1.6 + b.id * 0.7) % RAINBOW.length, i0 = floor(h);
+      col = lerpHex(RAINBOW[i0], RAINBOW[(i0 + 1) % RAINBOW.length], h - i0);
+    }
     const ow = isSel ? BEAD + 4 : v.baseOw;
     const edge = isSel ? "#ffffff" : v.edge;
     const ring = () => {
@@ -666,8 +683,9 @@ export class Renderer {
     g.strokeStyle = edge;
     g.stroke();
     // inside (a bomb is a dark iron ball; its skin keeps the size colour so you can still match it)
-    const bombOn = b.bomb > 0;
-    if (bombOn) g.fillStyle = bombFill(g, cx, cy, maxR, b.flash > 0 ? 1 - Math.pow(1 - b.flash / b.flashMax, 1.7) : 0);
+    const bombOn = b.bomb > 0 || wild;
+    if (wild) g.fillStyle = rainbowFill(g, cx, cy, maxR, this.tt || 0);
+    else if (bombOn) g.fillStyle = bombFill(g, cx, cy, maxR, b.flash > 0 ? 1 - Math.pow(1 - b.flash / b.flashMax, 1.7) : 0);
     else if (sk.grad && b.flash <= 0) {
       const [to, amt] = sk.grad;
       const gr = g.createRadialGradient(cx, cy, 0, cx, cy, max(1, maxR));
@@ -758,7 +776,7 @@ export class Renderer {
     // number (+ eyes): turns with the blob, slowly pulled back to straight
     const la = b.onBar ? 0 : (v.la == null ? b.ang : v.la);
     const dim = !isSel && (b.onBar || b.fresh > 0) && !still;
-    const lblCol = bombOn ? "#ffffff" : sk.label || (sk.see ? "#ffffff" : "#000000");
+    const lblCol = wild ? "#000000" : bombOn ? "#ffffff" : sk.label || (sk.see ? "#ffffff" : "#000000");
     g.save();
     g.translate(cx, cy);
     g.rotate(la);
@@ -770,7 +788,7 @@ export class Renderer {
       g.fillStyle = sk.see ? "#ffffff" : "#000000";
       for (const sx of [-side, side]) { g.beginPath(); g.ellipse(sx, -up, es / 2, es * 0.625, 0, 0, 2 * PI); g.fill(); }
     }
-    const txt = String(C.NUMS[b.level]);
+    const txt = wild ? "?" : String(C.NUMS[b.level]);
     const len = txt.length;
     const nb = this.numBoost || 1; // previews of big blobs drawn small: bigger number so it stays readable
     const bw = min(2 * C.RAD[b.level] * 0.9, (16 * len + 6) * nb);

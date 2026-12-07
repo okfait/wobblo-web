@@ -17,6 +17,7 @@ import { buildLogo, iconBtn } from "./home.js";
 import { LANG, setLang, tr } from "./i18n.js";
 import { H, setHaptics } from "./haptics.js";
 import { newCombo, comboHit, showCombo, hideCombo } from "./combo.js";
+import { initBoosters, boostLevel, boostFrame, boostTap, boostCancel, BOOST_FROM } from "./boosters.js";
 
 const $ = (id) => document.getElementById(id);
 const cv = $("cv");
@@ -137,7 +138,7 @@ function layout() {
   const portrait = vh > vw * 1.2;
   // phones: room for the chips + level banner on top, and the cup as wide as the screen allows
   const top = sT + (mode === "level" && lvl ? 132 : portrait ? 98 : 50); // back button row (+ level goal tiles)
-  const bot = sB + (portrait ? 10 : 10);
+  const bot = sB + 10 + (mode === "level" && lvl && lvl.d.n >= BOOST_FROM ? 78 : 0); // (+ booster bar)
   const pad = portrait ? 5 : 10;
   const sW = (vw - sL - sR - 2 * pad) / CW;
   const sH = (vh - top - bot) / CH;
@@ -463,6 +464,7 @@ function startGame(m, n, opt) {
   showOver(false);
   R.particles = []; R.floaters = []; R.waves = []; R.lights = [];
   hideCombo();
+  boostLevel(lvl && lvl.d);
   R.ambient = m === "level" && lvl ? LV.CHAPTERS[lvl.d.chapter].color : null;
   R.ambKinds = m === "level" && lvl ? ambKinds(lvl.d) : ["blob", "blob", "floor"];
   endlessStart();
@@ -861,6 +863,7 @@ cv.addEventListener("pointerdown", (e) => {
   if (onSideText(e.clientX, e.clientY) && state === "play") { sfx("click"); openMenu("main"); return; }
   if (state !== "play" || ui.dragging || R.introOn || hudHold || (tut && tut.freeze)) return;
   if (e.button === 2) return;
+  if (boostTap(e)) return; // a booster is waiting for a blob tap
   if (lvl && lvl.d.limitKind === "throws" && throwsLeft() <= 0) return;
   const touch = e.pointerType !== "mouse";
   const [x, y] = R.toArena(e.clientX, e.clientY);
@@ -994,6 +997,7 @@ function frame(now) {
   } else { R.jolt.x = 0; R.jolt.y = 0; joltT = Math.max(joltT, 0.25); }
   leanStep();
   tutFrame(dt);
+  boostFrame();
   if (!menuEl.classList.contains("show")) R.render(world, ui, dpr, dt);
   // fps (+ auto performance mode)
   perf.frames++; perf.t += dt;
@@ -1981,6 +1985,17 @@ function questSection(sc, p) {
   } else bar.querySelector("b").textContent = claimed + "/" + qs.length;
   sc.appendChild(b);
 }
+
+// ------------------------------------------------------------------ boosters (js/boosters.js)
+initBoosters({
+  get world() { return world; }, get save() { return save; }, R, H, sfx, note, tr, store, refreshChips, unlock: unlockAudio,
+  coinShake: () => coinChipShake(),
+  canShow: () => state === "play" && mode === "level" && !!lvl && lvl.d.n >= BOOST_FROM && winWait == null && !R.introOn && !hudHold,
+  canUse: () => state === "play" && mode === "level" && !!lvl && winWait == null && !R.introOn && !hudHold && !ui.dragging && !(tut && tut.freeze),
+  onUsed: (id) => { const ls = lvStat(lvl.d.n); ls.bo = (ls.bo || 0) + 1; (ls.bk ||= {})[id] = (ls.bk[id] || 0) + 1; },
+  jolt: (a) => { joltA = Math.max(joltA, a); joltT = 0; },
+  shake: () => { if (save.set.shake === false) return; R.lean.vx += 230 * (Math.random() < 0.5 ? -1 : 1); R.lean.vy -= 90; R.lean.vr += 0.9 * (Math.random() < 0.5 ? -1 : 1); },
+});
 
 // ------------------------------------------------------------------ boot
 function boot() {

@@ -970,11 +970,12 @@ export class World {
     const gone = new Set();
     for (let p = 0; p < np; p++) {
       const A = PA[p], B = PB[p];
-      if (A !== B && A.level === B.level && !gone.has(A) && !gone.has(B) && !A.stone && !B.stone && !A.ice && !B.ice
+      // rainbow blobs (booster) merge with any size they touch, once they're down in the cup
+      if (A !== B && (A.level === B.level || ((A.wild || B.wild) && !A.onBar && !B.onBar)) && !gone.has(A) && !gone.has(B) && !A.stone && !B.stone && !A.ice && !B.ice
         && A.grace <= 0 && B.grace <= 0 && A.cool <= 0 && B.cool <= 0) {
         const i = PI_[p], j = PJ[p];
         const dx = A.x[i] - B.x[j], dy = A.y[i] - B.y[j];
-        if (dx * dx + dy * dy < R2) { gone.add(A); gone.add(B); this.merge(A, B); }
+        if (dx * dx + dy * dy < R2) { gone.add(A); gone.add(B); if (A.wild && !B.wild) this.merge(B, A); else this.merge(A, B); }
       }
     }
     if (this.cracked) {

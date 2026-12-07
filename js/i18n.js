@@ -134,9 +134,14 @@ const RO = {
   "spin!": "învârte!", "good luck!": "baftă!", "collect!": "ia premiul!", "use it": "folosește-l", "jackpot!": "jackpot!",
   "use it after game over or when you're out of throws": "o folosești după ce pierzi sau când rămâi fără aruncări", "skin": "skin", "cup theme": "temă cupă", "merge effect": "efect de unire",
   "to spare": "rămase", "left": "rămase", "throw": "aruncare", "score": "scor", "free": "gratis", "owned": "ai deja", "equipped": "echipat", "tap again": "mai apasă", "use": "folosește", "the end": "final",
+  // boosters + combos (js/boosters.js, js/combo.js)
+  "tap a blob to pop it": "atinge un blob ca să-l spargi", "tap a blob to grow it one size": "atinge un blob ca să crească o mărime",
+  "tap a blob: it merges with anything it touches": "atinge un blob: se unește cu orice atinge", "new: boosters! free ones below": "nou: boostere! ai câteva gratis jos", "chapter gift: free boosters!": "cadou de capitol: boostere gratis!",
+  "pop": "sparge", "grow": "crește", "jiggle": "zgâlțâie", "rainbow": "curcubeu", "new row": "rând nou", "mega combo!": "mega combo!",
 };
 // phrases with numbers in them
 const PAT = [
+  [/^tap again to buy 1 (.+)$/, (m, a) => "mai apasă ca să cumperi 1 " + tr1(a)],
   [/^level (\d+)$/, "nivelul $1"], [/^floor: (.+)$/, (m, a) => "podea: " + tr1(a)], [/^cup: (.+)$/, (m, a) => "cupă: " + tr1(a)],
   [/^starts with (pyramid|twins|fortress|sandwich|zigzag|stairs|mirror|mountain|valley|checker|walls|castle|towers|guards|bridge|steps|crown)$/, (m, a) => "începe cu " + tr1(a)],
   [/^(\d+) stones?$/, (m, a) => a + (a === "1" ? " piatră" : " pietre")], [/^(\d+) bombs?$/, (m, a) => a + (a === "1" ? " bombă" : " bombe")],
