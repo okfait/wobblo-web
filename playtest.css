@@ -1,0 +1,31 @@
+/* ---------- hidden playtest mode (js/playtest.js) */
+
+/* hold the levels pill: a darker "charge" fills it from the left (only after ~0.45s, so normal taps look normal) */
+.ptHoldable { overflow: hidden; -webkit-touch-callout: none; }
+.ptHold { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0;
+  background: linear-gradient(90deg, rgba(60, 0, 110, .34) calc(var(--p, 0) * 100%), transparent calc(var(--p, 0) * 100% + .5%)); opacity: 0; transition: opacity .15s; }
+.ptHoldable.ptHolding .ptHold { opacity: 1; }
+.ptHoldable > span, .ptHoldable > img { position: relative; z-index: 1; }
+.ptHoldable > img.l, .ptHoldable > img.r { position: absolute; }
+.ptHoldable.ptHolding { animation: ptCharge .18s ease-in-out infinite alternate !important; }
+@keyframes ptCharge { from { scale: 1.01 .99 } to { scale: .99 1.01 } }
+
+/* the list */
+.ptList { gap: 7px; max-height: min(60vh, 560px); }
+.pill.ptRow { min-height: 56px; padding: 6px 86px 6px 58px; justify-content: flex-start; text-align: left; color: #e8e8e8;
+  box-shadow: inset 4px 0 0 color-mix(in srgb, var(--c) 80%, transparent), inset 0 0 0 1px rgba(255, 255, 255, .045), 0 3px 0 rgba(0, 0, 0, .6); }
+.pill.ptRow .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.pill.ptRow > span { min-width: 0; }
+.ptNum { position: absolute; left: 12px; top: 50%; width: 34px; height: 34px; margin-top: -17px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-style: normal; font-size: 16px; color: #0e0e0e; background: var(--c); box-shadow: inset -2px -3px 0 rgba(0, 0, 0, .18); }
+.ptTag { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 12px; padding: 4px 10px; border-radius: 11px; background: #262626; color: #9a9a9a; }
+.ptRow.won .ptTag { background: var(--green); color: #0e0e0e; }
+.ptRow.skip .ptTag { background: #3a1a20; color: #ff8a96; }
+.ptRow.won { opacity: .8; }
+.pill.ptCopy { background: #c56cff; color: #0d0d0d !important; font-size: 22px; min-height: 60px; box-shadow: 0 5px 0 #7a35a8; animation: playBreath 2.4s ease-in-out infinite; }
+.pill.ptCopyDim { color: #7a7a7a; font-size: 16px; }
+
+/* "how did it feel?" on the test win card */
+.ptFelt { display: flex; gap: 6px; }
+.ptFelt .pill { flex: 1; padding: 4px 6px; min-height: 42px; font-size: 14px; color: #bdbdbd; }
+.ptFelt .pill.on { background: #c56cff; color: #0d0d0d; box-shadow: 0 3px 0 #7a35a8; }

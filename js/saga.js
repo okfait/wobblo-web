@@ -4,6 +4,7 @@
 import { C } from "./config.js";
 import { LV } from "./levels.js";
 import { drawPreview, FONT } from "./render.js";
+import { CH } from "./chest.js";
 
 const STEP = 104;      // space between two levels, measured along the road
 const GAP = 170;       // extra road between chapters (room for the chapter sign)
@@ -127,6 +128,8 @@ export function buildMap(root, o) {
   map.style.width = G.W + "px";
   map.style.height = H + "px";
   sc.appendChild(map);
+  // a chest on the road right after every chapter's boss
+  const chestAt = LV.CHAPTERS.map((ch, c) => atLen(G, G.pts[(c + 1) * LV.PER - 1].s + 118));
 
   // chapter areas. Every chapter is its own layer (only the ones near the screen are shown: 300 levels is a lot of map)
   const chX = LV.CHAPTERS.map((ch, c) => {
@@ -244,12 +247,14 @@ export function buildMap(root, o) {
     sign.querySelector("p").textContent = ch.desc;
     sign.querySelector("i span").textContent = first <= cur ? got + "/" + LV.PER * 3 : "beat level " + (first - 1);
     if (got === LV.PER * 3) sign.classList.add("full");
+    if (o.reveal === c) sign.classList.add("fogged");
     layers[c].appendChild(sign);
     const h = sign.offsetHeight || 110, w = (sign.offsetWidth || 164) + 8;
     // find a free spot near the gate: not on the road, not on a level (or its stars / your blob)
     const free = (sx, top) => {
       if (top < 6 || top + h > H - 40 || sx - w / 2 < 4 || sx + w / 2 > G.W - 4) return false;
       for (const p of G.pts) if (Math.abs(p.x - sx) < w / 2 + 40 && p.y > top - 42 && p.y < top + h + 105) return false;
+      for (const p of chestAt) if (Math.abs(p.x - sx) < w / 2 + 42 && p.y > top - 30 && p.y < top + h + 70) return false;
       for (let xx = sx - w / 2 - 14; xx <= sx + w / 2 + 14; xx += 8) { const ry = G.fy(xx); if (ry > top - 26 && ry < top + h + 26) return false; }
       return true;
     };
@@ -279,6 +284,38 @@ export function buildMap(root, o) {
   fin.innerHTML = `<img src="img/board_trophy.webp" alt=""><b>the summit</b><p>beat all ${LV.COUNT} levels</p>`;
   layers[layers.length - 1].appendChild(fin);
 
+  // chapter chests (game.js says which are locked / ready to open / already opened)
+  const chests = [];
+  if (o.chest) LV.CHAPTERS.forEach((ch, c) => {
+    const st = o.chest(c), p = chestAt[c];
+    const b = CH.node(ch.color, st);
+    b.style.left = p.x + "px"; b.style.top = p.y + "px";
+    b.setAttribute("aria-label", "chapter " + (c + 1) + " chest");
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (sc.dataset.drag === "1") return;
+      o.onChestTap && o.onChestTap(c, b.dataset.st, b);
+    });
+    b.dataset.st = st;
+    layers[c].appendChild(b);
+    chests[c] = b;
+  });
+  // a new area that's about to be revealed sits under fog until the reveal
+  let fog = null;
+  const rv = o.reveal;
+  if (rv != null && rv < LV.CHAPTERS.length) {
+    const [a, b] = chX[rv];
+    fog = el("div", "sgFog");
+    fog.style.cssText = `left:${a - 20}px;width:${b - a + 900}px;height:${H}px;--c:${LV.CHAPTERS[rv].color}`;
+    const r = rng(rv * 7 + 3);
+    for (let k = 0; k < 6; k++) {
+      const z = 140 + r() * 200, fb = el("i", "fogb");
+      fb.style.cssText = `left:${(b - a) * (k + r()) / 6 - z / 2}px;top:${H * (0.1 + r() * 0.7) - z / 2}px;width:${z}px;height:${z}px;animation-delay:${(-r() * 8).toFixed(2)}s`;
+      fog.appendChild(fb);
+    }
+    map.appendChild(fog);
+  }
+
   // level nodes (they pop in one after another, starting from where you are)
   const nodes = [];
   const startX = G.pts[(o.just && o.just < cur ? o.just : cur) - 1].x;
@@ -298,6 +335,7 @@ export function buildMap(root, o) {
     });
     layers[dd.chapter].appendChild(b);
     nodes[n] = b;
+    if (fog && dd.chapter === rv) b.classList.add("fogged");
     // done levels sit in a little pool of their chapter's light
     if (st) { const gl = el("div", "snGlow" + (st === 3 ? " full" : "")); gl.style.cssText = `left:${p.x}px;top:${p.y}px;--c:${ch.color}`; layers[dd.chapter].appendChild(gl); }
   }
@@ -383,13 +421,54 @@ export function buildMap(root, o) {
   setTitle(); parallax();
 
   // just beat a level: stars pop on it, your blob hops to the next one, next level unlocks
+  // the fog over a new area lifts (left to right), its levels + sign pop in as the light edge passes them
+  const liftFog = (then) => {
+    if (!fog) { then && then(); return; }
+    const [a, b] = chX[rv];
+    const dur = 1.7, dx = b - a + 280;
+    sc.scrollTo({ left: a - sc.clientWidth * 0.3, behavior: "smooth" });
+    fog.style.setProperty("--dur", dur + "s");
+    fog.style.setProperty("--dx", dx + "px");
+    requestAnimationFrame(() => fog.classList.add("go"));
+    const lead = 260; // the soft edge is ahead of the fog box
+    const when = (x) => Math.max(0, Math.min(dur, ((x - a + lead * 0.4) / dx) * dur));
+    root.querySelectorAll(".fogged").forEach((e) => {
+      const x = parseFloat(e.style.left) || a;
+      e.style.setProperty("--rd", (when(x) * 0.9).toFixed(2) + "s");
+      e.classList.remove("fogged");
+      e.classList.add("rv");
+    });
+    const ch = LV.CHAPTERS[rv];
+    o.onReveal && o.onReveal(rv);
+    setTimeout(() => {
+      const nw = el("div", "sgNew", `<small>new area unlocked</small><b></b><p></p>`);
+      nw.style.setProperty("--c", ch.color);
+      nw.querySelector("b").textContent = ch.name;
+      nw.querySelector("p").textContent = ch.desc;
+      root.appendChild(nw);
+      setTimeout(() => { nw.classList.add("out"); setTimeout(() => nw.remove(), 420); }, 3000);
+    }, 350);
+    setTimeout(() => { fog.classList.add("done"); setTimeout(() => { fog.remove(); fog = null; }, 450); then && then(); }, dur * 1000 + 150);
+  };
+  // a chest opens right here (just beat a chapter's boss): scroll to it, let game.js run the big moment, then the reveal
+  const chestSeq = (then) => {
+    const cc = o.chestNow, cb = chests[cc];
+    if (cc == null || !cb) { then(); return; }
+    const p = chestAt[cc];
+    sc.scrollTo({ left: p.x - sc.clientWidth / 2, behavior: "smooth" });
+    setTimeout(() => {
+      cb.classList.add("opened");
+      o.onChestTap && o.onChestTap(cc, "ready", cb, () => liftFog(then));
+    }, 650);
+  };
+
   if (o.just && nodes[o.just]) {
     const jb = nodes[o.just];
     jb.querySelectorAll(".sst i").forEach((s, i) => { s.style.animationDelay = 0.25 + i * 0.18 + "s"; s.classList.add("pop"); });
     if (o.just < cur) {
       const nb = nodes[cur];
       nb.classList.add("pre");
-      setTimeout(() => {
+      setTimeout(() => chestSeq(() => {
         const [x0, y0] = at(o.just), [x1, y1] = at(cur);
         sc.scrollTo({ left: x1 - sc.clientWidth / 2, behavior: "smooth" });
         const hop = you.animate([
@@ -403,10 +482,24 @@ export function buildMap(root, o) {
           nb.classList.add("unlock");
           o.onHop && o.onHop(nb);
         };
-      }, 950);
-    } else if (o.onHop) setTimeout(() => o.onHop(null), 900);
+      }), 950);
+    } else if (o.chestNow != null) setTimeout(() => chestSeq(() => o.onHop && o.onHop(null)), 950);
+    else if (o.onHop) setTimeout(() => o.onHop(null), 900);
   }
-  return { scroller: sc };
+  // turn a map chest into an opened one (after its reward is collected)
+  const setChest = (c, st) => {
+    const old = chests[c];
+    if (!old) return;
+    const nb = CH.node(LV.CHAPTERS[c].color, st);
+    nb.style.cssText = old.style.cssText;
+    nb.dataset.st = st;
+    nb.setAttribute("aria-label", old.getAttribute("aria-label"));
+    nb.addEventListener("click", (e) => { e.stopPropagation(); if (sc.dataset.drag === "1") return; o.onChestTap && o.onChestTap(c, nb.dataset.st, nb); });
+    if (st === "open") nb.classList.add("opened");
+    old.replaceWith(nb);
+    chests[c] = nb;
+  };
+  return { scroller: sc, setChest };
 }
 
 // scenery per chapter, all made of faint blobs (same look as the game), kept away from the road.

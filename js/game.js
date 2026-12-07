@@ -10,6 +10,8 @@ import { LV } from "./levels.js";
 import { sfx, unlockAudio, setVolume, mergeSfx, MERGE_TEMPO } from "./sound.js";
 import { Juice } from "./juice.js";
 import { buildMap, openCard, closeCard, blobCanvas, cardOpen } from "./saga.js";
+import { CH as CHEST, openChest } from "./chest.js";
+import { PT } from "./playtest.js";
 import { Tut } from "./tutorial.js";
 import { SP, makeWheel } from "./spin.js";
 import { ghostOut, stagger } from "./fx.js";
@@ -434,7 +436,7 @@ function ambKinds(d) {
 }
 function startGame(m, n, opt) {
   // leaving a level that was still going (restart / another level / another mode) = a quit
-  if (mode === "level" && lvl && gameActive && run) { lvFlush(); lvStat(lvl.d.n).q++; }
+  if (mode === "level" && lvl && gameActive && run) { if (lvl.test) ptAttempt("q"); else { lvFlush(); lvStat(lvl.d.n).q++; } }
   mode = m;
   winWait = null;
   tutEnd(false);
@@ -443,10 +445,12 @@ function startGame(m, n, opt) {
   lvl = null;
   if (m === "level") {
     const d = LV.get(n);
-    lvl = { d, extra: 0, buys: 0, endT: null, won: false, tf: 0, failed: false };
+    lvl = { d, extra: 0, buys: 0, endT: null, won: false, tf: 0, failed: false, test: !!(opt && opt.test) };
     LV.setup(world, d);
-    lvStat(n).p++;
-    if (!save.lvSince) save.lvSince = Date.now();
+    if (!lvl.test) {
+      lvStat(n).p++;
+      if (!save.lvSince) save.lvSince = Date.now();
+    }
     store();
   } else if (m === "daily") {
     const day = D.today();
@@ -482,7 +486,7 @@ function startGame(m, n, opt) {
   let title = null, sub = null, subCol = null;
   if (m === "level") {
     const ch = LV.CHAPTERS && LV.CHAPTERS[lvl.d.chapter];
-    title = "level " + n;
+    title = (lvl.test ? "test · " : "") + "level " + n;
     sub = lvl.d.boss ? "boss level!" : ch ? ch.name : null;
     subCol = lvl.d.boss ? "#ff4d5e" : ch ? ch.color : null;
   } else if (m === "daily") { title = "daily cup"; sub = dailyInfo && dailyInfo.name ? dailyInfo.name : null; subCol = "#ff8ad8"; }
@@ -1179,7 +1183,7 @@ function updateDailyHud() {
 // ls = stars last win, bs = best stars since tracking, ex = extras bought
 function lvStat(n) { return (save.lvs[n] ||= { p: 0, w: 0, f: 0, q: 0, t: 0 }); }
 function lvFlush() {
-  if (mode !== "level" || !lvl || !run) return;
+  if (mode !== "level" || !lvl || !run || lvl.test) return;
   const s = lvStat(lvl.d.n);
   s.t = Math.round((s.t + (run.t - lvl.tf)) * 10) / 10;
   lvl.tf = run.t;
@@ -1278,6 +1282,7 @@ function levelEnd(won, reason) {
   ui.sel = null; ui.dragging = false;
   if (tut) tutEnd(tut.step !== "wait" && tut.step !== "aim");
   endRunStats();
+  if (lvl.test) { ptLevelEnd(won, reason); return; }
   lvFlush();
   const ls = lvStat(d.n);
   if (run.combo.best >= 2) ls.cb = Math.max(ls.cb || 0, run.combo.best); // longest combo chain
@@ -1420,9 +1425,9 @@ let mapJust = 0, mapThen = null;
 function showMap() {
   const just = mapJust, then = mapThen;
   mapJust = 0; mapThen = null;
-  buildMap($("saga"), {
+  mapApi = buildMap($("saga"), {
     done: levelsDone(), stars: (n) => save.levels[n] || 0, total: starsTotal(), look: look(), best: save.bestLevel,
-    just,
+    just, ...chestOpts(just),
     onPick: (n, open) => {
       unlockAudio();
       if (!open) { sfx("nope"); H.nope(); note("beat level " + (levelsDone() + 1) + " first", "var(--gold)"); return false; }
@@ -1439,6 +1444,195 @@ function showMap() {
 function starsTotal() { let t = 0; for (const k in save.levels) t += save.levels[k]; return t; }
 function levelsDone() { let n = 0; while (save.levels[n + 1]) n++; return n; }
 
+// ------------------------------------------------------------------ chapter chests (js/chest.js)
+// save.chests[c] = 1 once chapter c's chest is opened. It's ready once that chapter's boss is beaten.
+let mapApi = null;
+function chestState(c) {
+  save.chests ||= {};
+  if (save.chests[c]) return "open";
+  return save.levels[(c + 1) * LV.PER] ? "ready" : "lock";
+}
+function chestOpts(just) {
+  const o = { chest: chestState, onChestTap: chestTap, onReveal: () => { sfx("start", 1.25, 0.7); H.land(); } };
+  // just beat a chapter's boss and its chest is still shut: it opens right away, then the next area shows up
+  if (just && just % LV.PER === 0 && save.levels[just]) {
+    const c = just / LV.PER - 1;
+    if (chestState(c) === "ready") {
+      o.chestNow = c;
+      let fresh = c + 1 < LV.CHAPTERS.length;
+      for (let i = 1; fresh && i <= LV.PER; i++) if (save.levels[(c + 1) * LV.PER + i]) fresh = false;
+      if (fresh) o.reveal = c + 1;
+    }
+  }
+  return o;
+}
+function chestTap(c, st, node, after) {
+  unlockAudio();
+  if (st === "lock") {
+    sfx("nope"); H.nope();
+    note("beat level " + (c + 1) * LV.PER + " to open this chest", "var(--gold)");
+    node.classList.remove("shake"); void node.offsetWidth; node.classList.add("shake");
+    return;
+  }
+  if (st === "open") { sfx("click", 0.8); H.tap(); note("chapter " + (c + 1) + " chest: already opened", "#8d8d8d"); return; }
+  const ch = LV.CHAPTERS[c], rw = CHEST.reward(c);
+  const palette = (look().colors && look().colors.palette) || C.COLORS;
+  openChest({
+    c, name: ch.name, color: ch.color, palette, coins: rw.coins, tickets: rw.tickets,
+    onCollect: () => {
+      save.chests ||= {};
+      if (save.chests[c]) return; // can't be paid twice
+      save.chests[c] = 1;
+      save.coins += rw.coins;
+      save.tickets = (save.tickets || 0) + rw.tickets;
+      store(true); refreshChips();
+    },
+    onDone: () => { if (mapApi && mapApi.setChest) mapApi.setChest(c, "open"); after && after(); },
+  });
+}
+
+// ------------------------------------------------------------------ playtest mode (js/playtest.js)
+// hidden list of levels to test; no stars / coins / map progress / normal stats. Every try is written down for the report.
+function ptAttempt(r, why) {
+  if (!lvl || !lvl.test || !run || lvl.ptDone) return;
+  lvl.ptDone = true;
+  const d = lvl.d;
+  const [h, need] = LV.progress(d, run, score);
+  const a = { r, t: Math.round(run.t * 10) / 10, u: run.throws, big: run.maxL || 0 };
+  if (r !== "w") a.pr = d.kind === "make" ? (run.maxL > 0 ? "best " + C.NUMS[run.maxL] : "-") : h + "/" + need;
+  if (why) a.why = why;
+  if (r === "w") {
+    const left = d.limitKind === "time" ? Math.max(0, timeLeft()) : Math.max(0, throwsLeft());
+    a.st = LV.stars(d, left);
+  }
+  PT.add(save, d.n, a);
+  store(true);
+  return a;
+}
+function ptLevelEnd(won, reason) {
+  const d = lvl.d;
+  const a = ptAttempt(won ? "w" : "f", won ? null : reason) || {};
+  if (won) { lvl.won = true; sfx("win"); H.win(); } else overScare();
+  store(true);
+  $("daily").style.display = "none";
+  $("lvHud").classList.remove("show");
+  const ch = LV.CHAPTERS[d.chapter], r = PT.rec(save, d.n);
+  const tries = r.a.filter((x) => x.r !== "q").length;
+  const toList = () => openMenu("playtest");
+  if (won) {
+    const left = d.limitKind === "time" ? Math.max(0, Math.floor(timeLeft())) : Math.max(0, throwsLeft());
+    // how did it feel? (this goes in the report, next to how hard it was meant to be)
+    const felt = document.createElement("div");
+    felt.className = "ptFelt";
+    PT.FELT.forEach((t, i) => {
+      const b = mkPill(t, () => { r.felt = i + 1; store(true); H.tap(); felt.querySelectorAll(".pill").forEach((x, k) => x.classList.toggle("on", k === i)); });
+      b.classList.add("small");
+      if (r.felt === i + 1) b.classList.add("on");
+      felt.appendChild(b);
+    });
+    const nx = PT.next(save, d.n);
+    const go = nx ? mkPill("next test", () => ptCard(nx), null, "play_pile", "play_land") : mkPill("copy report", () => ptCopy(), null, "quest_check", "quest_scroll");
+    go.classList.add("go");
+    openCard({
+      win: true, color: ch.color, ribbon: "test passed!", sub: "level " + d.n + "  ·  " + ch.name + "  ·  try " + tries,
+      starsAnim: a.st || 0,
+      onStar: (i) => sfx("star", Math.pow(2, [0, 4, 7][i] / 12)),
+      look: look(), ears: [2, 3],
+      tiles: [goalTile(d, "ok"), { label: "to spare", big: d.limitKind === "time" ? Q.mmss(left) : String(left), foot: d.limitKind === "time" ? "time" : left === 1 ? "throw" : "throws" }],
+      line: "how did it feel?",
+      extra: [felt, textLine(PT.doneCount(save) + "/" + PT.LIST.length + " test levels done")],
+      buttons: [go, [mkPill("retry", () => ptStart(d.n)), mkPill("list", toList)]],
+      onClose: () => { sfx("back"); toList(); },
+    });
+  } else {
+    const [h, need] = LV.progress(d, run, score);
+    const side = d.kind === "make" ? "best " + C.NUMS[Math.max(0, run.maxL)] : h.toLocaleString("en-US") + "/" + need.toLocaleString("en-US");
+    const retry = mkPill("retry", () => ptStart(d.n), null, "play_pile", "play_land");
+    retry.classList.add("go");
+    const skip = mkPill(r.skip ? "skipped" : "skip it", () => {
+      r.skip = true; store(true);
+      const nx = PT.next(save, d.n);
+      if (nx) ptCard(nx); else toList();
+    });
+    openCard({
+      fail: true, color: ch.color, ribbonColor: "#ff4d5e", ribbon: reason, sub: "test  ·  level " + d.n + "  ·  try " + tries,
+      look: look(), ears: [0, 0],
+      tiles: [goalTile(d, "x", side)],
+      extra: [textLine(tries >= 3 ? "too hard? skip it, that goes in the report too" : "no extras in test mode: just retry")],
+      buttons: [retry, [skip, mkPill("list", toList)]],
+      onClose: () => { sfx("back"); toList(); },
+    });
+  }
+}
+function ptStart(n) { startGame("level", n, { test: true }); }
+// the "test · level N" card before playing one
+function ptCard(n) {
+  const d = LV.get(n), ch = LV.CHAPTERS[d.chapter], r = PT.data(save).lv[n];
+  const play = mkPill("play", () => ptStart(n), null, "play_pile", "play_land");
+  play.classList.add("go");
+  const tries = r ? r.a.length : 0;
+  openCard({
+    color: ch.color, ribbon: "test · level " + n, sub: ch.name, look: look(), ears: [0, 1], noStars: true,
+    tiles: [goalTile(d), limitTile(d)],
+    chips: LV.twistText(d).split("  ·  "),
+    line: tries ? "tried " + tries + (tries === 1 ? " time" : " times") + (PT.won(r) ? "  ·  beaten" : "") : "play it like normal. every try counts for the report",
+    buttons: [play],
+    onClose: () => { sfx("back"); closeCard(); if (curView === "playtest") view("playtest"); },
+  });
+}
+function ptView(add) {
+  const D = PT.data(save), done = PT.doneCount(save), all = done === PT.LIST.length;
+  add(head("playtest", "#c56cff"));
+  add(textLine("levels picked to check how hard they really are. no stars or coins here and your map stays the same. beat them all, then copy the report for claude"));
+  const sc = document.createElement("div");
+  sc.className = "scroll ptList";
+  PT.LIST.forEach((x, i) => {
+    const d = LV.get(x.n), r = D.lv[x.n];
+    const st = PT.won(r) ? "won" : r && r.skip ? "skip" : r && r.a.length ? "tried" : "new";
+    const p = mkPill("level " + x.n, () => ptCard(x.n), null);
+    p.classList.add("ptRow", st);
+    p.style.setProperty("--c", LV.CHAPTERS[d.chapter].color);
+    const sub = document.createElement("small");
+    sub.className = "sub";
+    sub.textContent = LV.CHAPTERS[d.chapter].name + "  ·  " + LV.goalText(d);
+    p.querySelector("span").appendChild(sub);
+    const num = document.createElement("i"); num.className = "ptNum"; num.textContent = i + 1; p.prepend(num);
+    const tag = document.createElement("em"); tag.className = "ptTag";
+    tag.textContent = st === "won" ? "done" : st === "skip" ? "skipped" : st === "tried" ? r.a.length + (r.a.length === 1 ? " try" : " tries") : "";
+    if (tag.textContent) p.appendChild(tag);
+    sc.appendChild(p);
+  });
+  add(sc);
+  const cp = mkPill(all ? "copy report" : "copy report  ·  " + done + "/" + PT.LIST.length, () => ptCopy(), null, all ? "quest_check" : null, all ? "quest_scroll" : null);
+  cp.classList.add(all ? "ptCopy" : "ptCopyDim");
+  add(cp);
+  add(mkPill("back", () => view("main")));
+  // jump the list to the first level still to do
+  const first = PT.LIST.findIndex((x) => !PT.isDone(D.lv[x.n]));
+  if (first > 2) requestAnimationFrame(() => { const el = sc.children[first]; if (el) sc.scrollTop = el.offsetTop - sc.offsetTop - 8; });
+}
+async function ptCopy() {
+  const txt = PT.report(save);
+  let ok = false;
+  try { await navigator.clipboard.writeText(txt); ok = true; } catch (e) { /* older browsers: the old way */ }
+  const ta = document.createElement("textarea");
+  ta.className = "statsBox notranslate"; ta.readOnly = true; ta.value = txt;
+  if (!ok) {
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    ta.remove();
+  }
+  H.tap();
+  openCard({
+    color: "#c56cff", ribbon: ok ? "report copied!" : "copy this", noStars: true, look: look(), ears: [3, 4], cls: "statsCard",
+    line: ok ? "now paste it in the chat with claude" : "hold the text, select all, copy",
+    extra: [ta],
+    buttons: [mkPill("done", () => { closeCard(); if (curView === "playtest") view("playtest"); })],
+    onClose: () => { sfx("back"); closeCard(); },
+  });
+  if (ok) sfx("buy");
+}
+
 // ------------------------------------------------------------------ menu
 function mkPill(text, fn, color, iconL, iconR) {
   const b = document.createElement(fn ? "button" : "div");
@@ -1454,7 +1648,10 @@ function textLine(t) { const d = document.createElement("div"); d.className = "t
 function head(t, color) { const d = document.createElement("div"); d.className = "head"; d.textContent = t; if (color) d.style.color = color; return d; }
 
 // the big "levels" entry on the home screen. hook for long-press stuff (tester mode etc), called every time view("main") builds it
-function onLevelsPill(el) { void el; }
+function onLevelsPill(el) {
+  // hold it 3 seconds = the hidden playtest list (js/playtest.js)
+  PT.armHold(el, 3000, () => { unlockAudio(); sfx("buy"); view("playtest"); });
+}
 
 let curView = "main";
 function showMenu(on) {
@@ -1547,6 +1744,8 @@ function view(v, keepScroll) {
     }
   } else if (v === "levels") {
     showMap();
+  } else if (v === "playtest") {
+    ptView(add);
   } else if (v === "mode") {
     add(mkPill("start with blobs", () => startGame("blobs"), "var(--text)", "mode_pile"));
     add(mkPill("start empty", () => startGame("empty"), "var(--text)", "mode_cup"));

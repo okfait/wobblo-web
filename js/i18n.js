@@ -236,3 +236,5 @@ export function setLang(l) {
 }
 document.documentElement.lang = LANG;
 if (LANG === "ro") { if (document.body) { start(); walk(document.body); } else document.addEventListener("DOMContentLoaded", () => { start(); walk(document.body); }); }
+// other files can add their own romanian lines (chest.js, playtest.js ...): exact phrases + [regex, to] patterns
+export function addRO(words, pats) { Object.assign(RO, words || {}); if (pats) PAT.push(...pats); }
