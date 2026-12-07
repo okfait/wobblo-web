@@ -149,7 +149,7 @@ const PAT = [
   [/^used extra throws$/, "ai folosit aruncări extra"], [/^used extra time$/, "ai folosit timp extra"],
   [/^chapter (\d+)$/, "capitolul $1"], [/^chapter (\d+) of (\d+)$/, "capitolul $1 din $2"],
   [/^beat level (\d+) first$/, "termină întâi nivelul $1"], [/^beat level (\d+)$/, "termină nivelul $1"],
-  [/^resume level (\d+)$/, "continuă nivelul $1"], [/^play level (\d+)$/, "joacă nivelul $1"], [/^all (\d+) done$/, "toate $1 gata"], [/^best ([\d,]+)$/, "record $1"],
+  [/^resume level (\d+)$/, "continuă nivelul $1"], [/^play level (\d+)$/, "joacă nivelul $1"], [/^you passed ([\d,]+)$/, "ai trecut de $1"], [/^all (\d+) done$/, "toate $1 gata"], [/^best ([\d,]+)$/, "record $1"],
   [/^daily cup #(\d+)$/, "cupa zilei #$1"], [/^starts with (.+)$/, (m, a) => "începe cu " + tr1(a)],
   [/^today: (.+)$/, "azi: $1"], [/^new cup in (.+)$/, "cupă nouă în $1"], [/^new in (.+)$/, "noi în $1"],
   [/^([\d,]+) needed$/, "trebuie $1"], [/^\+(\d+) throws$/, "+$1 aruncări"], [/^\+(\d+) seconds$/, "+$1 secunde"],

@@ -147,7 +147,7 @@ export class Juice {
   }
 
   // big score under the cup (phones)
-  drawScore(g, x, y, fs, value, label) {
+  drawScore(g, x, y, fs, value, label, labelCol) {
     const k = this.popScale();
     g.save();
     g.translate(x, y);
@@ -163,7 +163,7 @@ export class Juice {
     if (label) {
       g.textAlign = "center"; g.textBaseline = "middle";
       g.font = "900 " + max(11, fs * 0.22) + "px " + FONT;
-      g.fillStyle = "#5a5a5a";
+      g.fillStyle = labelCol || "#5a5a5a";
       g.fillText(label, x, y + fs * 0.62 + 6);
     }
   }

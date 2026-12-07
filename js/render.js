@@ -260,7 +260,9 @@ export class Renderer {
       if (f.life > f.span) { this.flo[i] = this.newFloater(kinds, 1.05); continue; }
       const k = f.life / f.span;
       const y = (f.y0 - k * f.rise) * H, x = (f.x + 0.025 * sin(t * 0.4 + f.ph)) * W;
-      const a = 0.3 * Math.min(1, k * 5) * Math.min(1, (1 - k) * 3);
+      let a = 0.3 * Math.min(1, k * 5) * Math.min(1, (1 - k) * 3);
+      const sz = this.scoreZone;
+      if (sz) { const dx = Math.abs(x / dpr - sz.x) / sz.w, dy = Math.abs(y / dpr - sz.y) / sz.h; const d = Math.max(dx, dy); if (d < 1.4) a *= Math.max(0.08, (d - 0.6) / 0.8); }
       g.save();
       g.translate(x, y);
       g.rotate(f.rot + f.spin * f.life);
@@ -770,8 +772,9 @@ export class Renderer {
     }
     const txt = String(C.NUMS[b.level]);
     const len = txt.length;
-    const bw = min(2 * C.RAD[b.level] * 0.9, 16 * len + 6);
-    const bh = len >= 4 ? 20 : len === 3 ? 22 : 25;
+    const nb = this.numBoost || 1; // previews of big blobs drawn small: bigger number so it stays readable
+    const bw = min(2 * C.RAD[b.level] * 0.9, (16 * len + 6) * nb);
+    const bh = (len >= 4 ? 20 : len === 3 ? 22 : 25) * nb;
     const fs = this.fitFont(txt, bw, bh);
     g.globalAlpha = dim ? 0.38 : 1;
     g.fillStyle = lblCol;
@@ -1165,6 +1168,8 @@ export function drawPreview(canvas, look, level, aspect = 1.3, rotDeg = -8) {
   const g = r.g;
   const W = canvas.width, H = canvas.height;
   const k = min(W / (2 * R * aspect + 16), H / (2 * R * 0.82 + 16));
+  const len = String(C.NUMS[level]).length, bh0 = len >= 4 ? 20 : len === 3 ? 22 : 25;
+  r.numBoost = max(1, (H * 0.3 / k) / bh0);
   g.setTransform(k, 0, 0, k, W / 2, H / 2);
   r.drawBlob(g, b, v, false, false, true);
 }

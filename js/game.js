@@ -2,7 +2,7 @@
 // (the Roblox WobbloClient + WobbloShop server, squeezed into one single-player page)
 import { C } from "./config.js";
 import { World, makeRng } from "./world.js";
-import { Renderer, drawPreview, FONT, lerpHex } from "./render.js";
+import { Renderer, drawPreview, FONT, lerpHex, hexRgb } from "./render.js";
 import { S } from "./shop.js";
 import { Q } from "./quests.js";
 import { D } from "./daily.js";
@@ -195,7 +195,7 @@ ui.drawSides = (g, d) => {
 };
 let sideHover = false;
 ui.drawPlate = (g) => {
-  if (scoreSpot.mode !== "plate" || !world) return;
+  if (scoreSpot.mode !== "plate" || !world || noScore()) return;
   const k = J.popScale();
   g.save();
   g.translate(CW / 2, (C.WB + CH) / 2 + 2);
@@ -209,7 +209,11 @@ ui.drawPlate = (g) => {
 // screen-space layer: big score under the cup on phones + orbs, ripples, danger glow
 ui.drawTop = (g) => {
   if (!world) return;
-  if (scoreSpot.mode === "below") J.drawScore(g, scoreSpot.x, scoreSpot.y, scoreSpot.fs, Math.floor(shown).toLocaleString("en-US"), tr("score"));
+  R.scoreZone = scoreSpot.mode === "below" && !noScore() ? { x: scoreSpot.x, y: scoreSpot.y + scoreSpot.fs * 0.2, w: scoreSpot.fs * 1.7, h: scoreSpot.fs * 0.8 } : null;
+  if (scoreSpot.mode === "below" && !noScore()) {
+    const lb = bestAt > 0 ? (bestPassed ? tr("new best!") : tr("best " + bestAt.toLocaleString("en-US"))) : tr("score");
+    J.drawScore(g, scoreSpot.x, scoreSpot.y, scoreSpot.fs, Math.floor(shown).toLocaleString("en-US"), lb, bestPassed ? "#ffcf40" : null);
+  }
   J.draw(g, vw, vh);
 };
 function onSideText(px, py) {
@@ -460,7 +464,8 @@ function startGame(m, n, opt) {
   R.particles = []; R.floaters = []; R.waves = []; R.lights = [];
   hideCombo();
   R.ambient = m === "level" && lvl ? LV.CHAPTERS[lvl.d.chapter].color : null;
-  R.ambKinds = m === "level" && lvl ? ambKinds(lvl.d) : null;
+  R.ambKinds = m === "level" && lvl ? ambKinds(lvl.d) : ["blob", "blob", "floor"];
+  endlessStart();
   J.reset();
   R.views.clear();
   hudKey = "";
@@ -658,12 +663,56 @@ function comboJuice(n) {
   showCombo(n, R.ox + CW * R.scale - 4, R.oy - 34);
   sfx("star", Math.pow(2, Math.min(n + 3, 12) / 12), 0.32);
 }
+// levels with a goal that isn't points: no score under the cup, the merge orbs fly into the goal tile instead
+function noScore() { return mode === "level" && lvl && lvl.d.kind !== "score"; }
+let goalPt = { x: 0, y: 0 }, goalPtT = -1, lastPop = 0;
+function orbTarget() {
+  if (!noScore()) return scoreSpot;
+  const now = performance.now();
+  if (now - goalPtT > 500) {
+    goalPtT = now;
+    const el = document.querySelector("#lvHud .lt.goal");
+    const r = el && el.getBoundingClientRect();
+    if (r && r.width) goalPt = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; else goalPt = { x: vw / 2, y: 60 };
+  }
+  return goalPt;
+}
+
+// ---- endless polish: the glow behind the cup takes the colour of your biggest blob (eases over), the cup's
+// blobs drift behind it like in levels, the score shows your best under it, and passing it = a "new best!" moment
+let ambRgb = null, bestPassed = false, bestAt = 0;
+function endlessStart() {
+  ambRgb = null; bestPassed = false;
+  bestAt = mode === "blobs" || mode === "empty" ? save.best[mode] || 0 : 0;
+}
+function endlessFrame(dt) {
+  // orbs landing in the level goal tile: a little bump
+  if (noScore() && J.pop > lastPop + 0.3) { const el = document.querySelector("#lvHud .lt.goal"); if (el) { el.classList.remove("gulp"); void el.offsetWidth; el.classList.add("gulp"); el.addEventListener("animationend", () => el.classList.remove("gulp"), { once: true }); } }
+  lastPop = J.pop;
+  if (!world || !run || mode === "level") return;
+  const L = Math.max(1, Math.min(C.MAXL, run.maxL || 0));
+  const want = hexRgb(R.palette[L] || C.COLORS[L] || "#3ec5ff");
+  if (!ambRgb) ambRgb = want.slice();
+  const k = Math.min(1, dt * 1.2);
+  for (let i = 0; i < 3; i++) ambRgb[i] += (want[i] - ambRgb[i]) * k;
+  R.ambient = "#" + ambRgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  if (!bestPassed && bestAt > 0 && shown > bestAt && state === "play") {
+    bestPassed = true;
+    const x = R.ox + CW / 2 * R.scale, y = R.oy + CH * 0.36 * R.scale;
+    J.banner(tr("new best!"), tr("you passed " + bestAt.toLocaleString("en-US")), "#ffcf40", x, y);
+    confetti(scoreSpot.x, scoreSpot.y, 34, 420);
+    sfx("star", 1.12, 0.8);
+    H.win();
+  }
+}
+
 // orbs fly from the merge into the score; the score only counts up as they land
 function mergeJuice(ev, pts) {
   const L = Math.min(ev.level, C.MAXL);
   const col = R.palette[L] || C.COLORS[L];
   const sx = R.ox + ev.x * R.scale, sy = R.oy + ev.y * R.scale;
-  J.merge(sx, sy, pts, col, L, scoreSpot.x, scoreSpot.y, save.set.fx === false);
+  const tg = orbTarget();
+  J.merge(sx, sy, pts, col, L, tg.x, tg.y, save.set.fx === false);
 }
 // first time this run a big blob shows up: a quick pop over the cup
 function bigBanner(ev) {
@@ -935,7 +984,8 @@ function frame(now) {
   if (shown < J.bank) shown = Math.min(J.bank, shown + Math.max(1, (J.bank - shown) * Math.min(1, dt * 9)));
   if (shown > score) shown = score;
   J.danger = state === "play" && world ? Math.max(0, Math.min(1, (world.full - 0.55) / 0.4)) : 0;
-  J.step(dt, scoreSpot);
+  J.step(dt, orbTarget());
+  endlessFrame(dt);
   // cup jolt on big merges
   if (joltT < 0.25 && save.set.shake !== false) {
     joltT += dt;
@@ -1088,8 +1138,8 @@ function updateDailyHud() {
       lh.querySelector(".lvN").textContent = "level " + d.n;
       const gb = $("lvGoal"), cv2 = lh.querySelector(".lvBlob");
       cv2.style.display = d.kind === "make" || d.kind === "makeN" ? "" : "none";
-      if (d.kind === "make" || d.kind === "makeN") blobCanvas(cv2, look(), d.lv, 62, 50);
-      lh.querySelector(".lvGoalL").textContent = LV.goalWord(d);
+      if (d.kind === "make" || d.kind === "makeN") blobCanvas(cv2, look(), d.lv, 60, 46);
+      lh.querySelector(".lvGoalL").textContent = d.kind === "makeN" ? "make" : LV.goalWord(d);
       gb.style.display = d.kind === "make" ? "none" : "";
       lh.querySelector(".lvLimL").textContent = isTime ? "time left" : "throws left";
       if (!hudHold) { lh.classList.remove("in"); void lh.offsetWidth; lh.classList.add("in"); }

@@ -707,3 +707,12 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 @keyframes cbWob { 0%, 100% { border-radius: 58% 42% 55% 45% / 52% 60% 40% 48%; } 50% { border-radius: 45% 55% 42% 58% / 60% 46% 54% 40%; } }
 @keyframes cbShake { 0%, 100% { transform: none } 25% { transform: translateX(-3px) rotate(-2deg) } 75% { transform: translateX(3px) rotate(2deg) } }
 @media (prefers-reduced-motion: reduce) { #combo .cbBlob { animation: none; } }
+/* level hud: merge orbs land in the goal tile (levels that aren't about points) */
+#lvHud .lt.goal.gulp { animation: gulp .3s cubic-bezier(.2, 1.8, .4, 1); }
+@keyframes gulp { 0% { scale: 1.1 } 100% { scale: 1 } }
+.lvRow span { white-space: nowrap; }
+.lvRow canvas { margin: -8px -4px -10px 0; }
+/* level card goal tiles: blob never covers the word, numbers line up across both tiles */
+.ctm { gap: 6px; }
+.ctm canvas { margin: -6px -4px -8px 0; }
+.ctile { justify-content: flex-start; padding-top: 14px; }
