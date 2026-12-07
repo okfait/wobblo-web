@@ -14,6 +14,7 @@ import { Tut } from "./tutorial.js";
 import { SP, makeWheel } from "./spin.js";
 import { ghostOut, stagger } from "./fx.js";
 import { buildLogo, iconBtn } from "./home.js";
+import { trailPreview } from "./trails.js";
 import { LANG, setLang, tr } from "./i18n.js";
 import { H, setHaptics } from "./haptics.js";
 import { newCombo, comboHit, showCombo, hideCombo } from "./combo.js";
@@ -79,6 +80,7 @@ function look() {
     skin: S.BY_ID[save.equip.skin] || S.BY_ID.skin_classic,
     cup: S.BY_ID[save.equip.cup] || S.BY_ID.cup_classic,
     fx: S.BY_ID[save.equip.fx] || S.BY_ID.fx_classic,
+    trail: S.BY_ID[save.equip.trail] || S.BY_ID.trail_none,
   };
 }
 function applyLook() {
@@ -1571,6 +1573,7 @@ function view(v, keepScroll) {
     add(mkPill("skins", () => view("shop_skin"), "#e6e6ea", "mode_one"));
     add(mkPill("cup themes", () => view("shop_cup"), "#e6e6ea", "mode_cup"));
     add(mkPill("merge effects", () => view("shop_fx"), "#e6e6ea", "fx_sparkle"));
+    add(mkPill("throw trails", () => view("shop_trail"), "#e6e6ea", "mode_drop"));
     add(textLine("coins come from points (1 coin per 100), quests + the daily spin. no real money anywhere"));
     add(gap());
     add(mkPill("back", () => view("main")));
@@ -1696,7 +1699,7 @@ function streakRow(si) {
   }
   return row;
 }
-const KIND_ONE = { colors: "blob colours", skin: "skin", cup: "cup theme", fx: "merge effect" };
+const KIND_ONE = { colors: "blob colours", skin: "skin", cup: "cup theme", fx: "merge effect", trail: "throw trail" };
 function spinCard() {
   if (cardOpen()) closeCard();
   const si = spinInfo();
@@ -1883,8 +1886,25 @@ function drawItemPreview(pv, it) {
       g.lineWidth = 3; g.strokeStyle = "#000"; g.stroke();
     });
   } else if (it.kind === "skin") {
-    g.fillStyle = "#0e0e0e"; g.fillRect(0, 0, pv.width, pv.height);
-    drawPreview(pv, { colors: L.colors, skin: it }, 4);
+    // two blobs in different colours (each skin gets its own pair, so the list doesn't look samey);
+    // see-through skins get stripes behind them so you can tell they're see-through
+    const i = S.order("skin").indexOf(it);
+    const PAIRS = [[3, 1], [2, 0], [5, 3], [4, 1], [6, 2], [1, 5], [7, 3], [2, 6], [5, 0], [4, 7], [6, 1], [3, 5], [8, 4], [2, 7], [1, 6], [7, 5]];
+    const [big, small] = PAIRS[Math.max(0, i) % PAIRS.length];
+    const W = pv.width, Hh = pv.height;
+    g.fillStyle = "#0e0e0e"; g.fillRect(0, 0, W, Hh);
+    const hero = L.colors.palette[big];
+    const gl = g.createRadialGradient(W * 0.42, Hh * 0.55, 4, W * 0.42, Hh * 0.55, W * 0.55);
+    gl.addColorStop(0, hero + "38"); gl.addColorStop(1, hero + "00");
+    g.fillStyle = gl; g.fillRect(0, 0, W, Hh);
+    if (it.see) {
+      g.save(); g.strokeStyle = "rgba(255,255,255,0.09)"; g.lineWidth = 7;
+      for (let x = -Hh; x < W + Hh; x += 20) { g.beginPath(); g.moveTo(x, Hh); g.lineTo(x + Hh, 0); g.stroke(); }
+      g.restore();
+    }
+    const one = (lv, w, h, rot) => { const c = document.createElement("canvas"); c.width = w; c.height = h; drawPreview(c, { colors: L.colors, skin: it }, lv, 1.2, rot); return c; };
+    g.drawImage(one(big, 120, 96, -8), W * 0.06, Hh * 0.1, 120, 96);
+    g.drawImage(one(small, 72, 60, 10), W * 0.58, Hh * 0.04, 72, 60);
   } else if (it.kind === "cup") {
     g.fillStyle = it.page; g.fillRect(0, 0, pv.width, pv.height);
     const rr = (x, y, w, h, r, col) => { g.beginPath(); g.roundRect(x, y, w, h, [6, 6, r, r]); g.fillStyle = col; g.fill(); };
@@ -1893,6 +1913,8 @@ function drawItemPreview(pv, it) {
     rr(58, 17, 68, 68, 18, it.inside);
     g.fillStyle = it.track || it.rim; g.beginPath(); g.roundRect(60, 24, 64, 9, 4.5); g.fill();
     [[78, 70, 9, 0], [96, 72, 7, 1], [88, 58, 6, 2]].forEach(([x, y, r, l]) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = L.colors.palette[l]; g.fill(); });
+  } else if (it.kind === "trail") {
+    trailPreview(pv, L, it.trail, Renderer, drawPreview);
   } else if (it.kind === "fx") {
     // a little looping preview of the effect
     const rr = new Renderer(pv);
@@ -1904,8 +1926,8 @@ function drawItemPreview(pv, it) {
       const dt = Math.min(0.05, (now - lastT) / 1000);
       lastT = now;
       t += dt;
-      if (t > 0.75) { t = 0; lv = 3 + Math.floor(Math.random() * 6); rr.burst(CW / 2, CH / 2, lv, null); }
-      const k = pv.height / 180;
+      if (t > 0.9) { t = 0; lv = 4 + Math.floor(Math.random() * 6); rr.burst(CW / 2, CH / 2, lv, null); }
+      const k = pv.height / 95;
       rr.g.setTransform(1, 0, 0, 1, 0, 0);
       rr.g.fillStyle = "#0e0e0e"; rr.g.fillRect(0, 0, pv.width, pv.height);
       rr.g.setTransform(k, 0, 0, k, pv.width / 2 - CW / 2 * k, pv.height / 2 - CH / 2 * k);

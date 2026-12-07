@@ -83,6 +83,17 @@ S.ITEMS = [
   { id: "fx_stars", kind: "fx", name: "shooting stars", unlock: 10, fx: "stars" },
   { id: "fx_blackhole", kind: "fx", name: "black hole", coins: 3700, fx: "blackhole" },
   { id: "fx_glasswave", kind: "fx", name: "glass shockwave", coins: 3700, fx: "glasswave" },
+
+  // ---------------- throw trails (looks only): what a blob leaves behind while it flies
+  { id: "trail_none", kind: "trail", name: "no trail", free: true, trail: "none" },
+  { id: "trail_streak", kind: "trail", name: "streak", coins: 400, trail: "streak" },
+  { id: "trail_dust", kind: "trail", name: "star dust", coins: 900, trail: "dust" },
+  { id: "trail_bubbles", kind: "trail", name: "bubbles", coins: 1200, trail: "bubbles" },
+  { id: "trail_goo", kind: "trail", name: "goo drip", coins: 1800, trail: "goo" },
+  { id: "trail_hearts", kind: "trail", name: "hearts", coins: 2400, trail: "hearts" },
+  { id: "trail_rainbow", kind: "trail", name: "rainbow", coins: 3000, trail: "rainbow" },
+  { id: "trail_stars", kind: "trail", name: "shooting star", unlock: 10, trail: "stars" },
+  { id: "trail_comet", kind: "trail", name: "comet", coins: 4000, trail: "comet" },
 ];
 
 S.BY_ID = {};
@@ -94,9 +105,9 @@ for (const it of S.ITEMS) {
   }
   S.BY_ID[it.id] = it;
 }
-S.DEFAULT = { colors: "col_classic", skin: "skin_classic", cup: "cup_classic", fx: "fx_classic" };
-S.KINDS = ["colors", "skin", "cup", "fx"];
-S.KIND_NAMES = { colors: "blob colours", skin: "skins", cup: "cup themes", fx: "merge effects" };
+S.DEFAULT = { colors: "col_classic", skin: "skin_classic", cup: "cup_classic", fx: "fx_classic", trail: "trail_none" };
+S.KINDS = ["colors", "skin", "cup", "fx", "trail"];
+S.KIND_NAMES = { colors: "blob colours", skin: "skins", cup: "cup themes", fx: "merge effects", trail: "throw trails" };
 
 S.has = (it, save) => !!(it.free || save.owned[it.id] || (it.unlock != null && save.bestLevel >= it.unlock));
 // page order: free, unlocks, then coins cheapest first

@@ -144,7 +144,7 @@ button { font-family: inherit; font-weight: 900; border: 0; cursor: pointer; col
 .item .pvw .lk { position: absolute; right: -5px; bottom: -5px; width: 26px; height: 26px; border-radius: 50%; background: #2a2a2a; color: #cfcfcf;
   display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px var(--pill), 0 2px 0 #000; }
 .item .pvw .lk svg { width: 15px; height: 15px; }
-.item.forsale canvas, .item.locked canvas { filter: saturate(.55) brightness(.75); }
+.item.forsale canvas, .item.locked canvas { filter: saturate(.85) brightness(.88); }
 .item .name { flex: 1; min-width: 0; font-size: 16px; color: #e6e6ea; text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .item .price { font-size: 15px; display: flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0; height: 34px; padding: 0 12px 0 8px; border-radius: 17px; background: #141414; }
 .item .price img { width: 22px; height: 22px; }

@@ -2,6 +2,7 @@
 // skins, merge effects + the glass shockwave). Everything is drawn in game units.
 import { C } from "./config.js";
 import { drawTwistBg, drawStoneMarks, drawMark, STONE, drawPortals, drawBelt, drawHubs, drawBlobExtra, drawDark } from "./twists.js";
+import { stepTrails, drawTrails } from "./trails.js";
 
 const CW = C.CW, CH = C.CH, BEAD = C.BEAD;
 const WL = C.WL, WR = C.WR, WT = C.WT, WB = C.WB;
@@ -417,6 +418,7 @@ export class Renderer {
     if (look.colors && look.colors.palette) this.palette = look.colors.palette;
     if (look.skin) this.skin = look.skin;
     if (look.fx && look.fx.fx) this.fxStyle = look.fx.fx;
+    if (look.trail) { this.trailStyle = look.trail.trail; this.trails = null; }
     if (look.cup) {
       this.cup = look.cup;
       if (look.cup.art === "blackhole" && !this.cupImg) {
@@ -473,6 +475,8 @@ export class Renderer {
       g.beginPath();
       g.rect(-200, -60, CW + 400, CH + 400);
       g.clip();
+      stepTrails(this, world, dt);
+      drawTrails(this, g);
       this.drawBlobs(world, ui, dt);
       g.restore();
       for (const l of this.lights) l.t -= dt;

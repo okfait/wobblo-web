@@ -13,6 +13,8 @@ const RO = {
   "copied!": "copiat!", "copy this": "copiază asta", "stats": "statistici", "now paste it in the chat with claude": "acum lipește-l în chat la claude",
   "hold the text, select all, copy": "ține apăsat pe text, selectează tot, copiază",
   "spin": "roata", "1 try today": "1 încercare azi",
+  "throw trails": "urme la aruncare", "throw trail": "urmă la aruncare", "no trail": "fără urmă", "streak": "dâră", "star dust": "praf de stele",
+  "goo drip": "picături de gel", "rainbow": "curcubeu", "shooting star": "stea căzătoare", "comet": "cometă",
   "back": "înapoi", "levels": "niveluri", "endless": "infinit", "new game": "joc nou", "daily cup": "cupa zilei", "done": "gata",
   "shop": "magazin", "quests": "misiuni", "records": "recorduri", "how to play": "cum se joacă", "settings": "setări", "resume": "continuă",
   "start with blobs": "începe cu blob-uri", "start empty": "începe gol", "play today's cup": "joacă cupa de azi",
