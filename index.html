@@ -13,9 +13,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="img/icon192.png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800;900&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/montserrat-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -60,6 +59,38 @@
   </div>
 </div>
 
+<!-- fetch all game scripts at once instead of one after another -->
+<link rel="modulepreload" href="js/game.js">
+<link rel="modulepreload" href="js/combo.js">
+<link rel="modulepreload" href="js/config.js">
+<link rel="modulepreload" href="js/daily.js">
+<link rel="modulepreload" href="js/fx.js">
+<link rel="modulepreload" href="js/haptics.js">
+<link rel="modulepreload" href="js/home.js">
+<link rel="modulepreload" href="js/i18n.js">
+<link rel="modulepreload" href="js/juice.js">
+<link rel="modulepreload" href="js/levels.js">
+<link rel="modulepreload" href="js/levels_tuned.js">
+<link rel="modulepreload" href="js/quests.js">
+<link rel="modulepreload" href="js/render.js">
+<link rel="modulepreload" href="js/saga.js">
+<link rel="modulepreload" href="js/shop.js">
+<link rel="modulepreload" href="js/sound.js">
+<link rel="modulepreload" href="js/spin.js">
+<link rel="modulepreload" href="js/tutorial.js">
+<link rel="modulepreload" href="js/twists.js">
+<link rel="modulepreload" href="js/world.js">
 <script type="module" src="js/game.js"></script>
+<script>
+// offline + install as an app: the service worker keeps a copy of the game files (sw.js)
+if ("serviceWorker" in navigator && location.protocol === "https:" || location.hostname === "localhost") {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker?.register("sw.js").then(() => navigator.serviceWorker.ready).then((reg) => {
+      const urls = performance.getEntriesByType("resource").map((r) => r.name).filter((u) => u.startsWith(location.origin));
+      reg.active?.postMessage({ type: "cache", urls });
+    }).catch(() => {});
+  });
+}
+</script>
 </body>
 </html>
