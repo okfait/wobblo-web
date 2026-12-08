@@ -48,7 +48,7 @@ LV.CHAPTERS = [
 ];
 LV.PER = 10;
 LV.COUNT = LV.CHAPTERS.length * LV.PER;
-LV.VERSION = 5; // bump when the level list / limits change (shows up in "copy my stats")
+LV.VERSION = 6; // bump when the level list / limits change (shows up in "copy my stats")
 
 // floor layouts (rows of blob levels, 0 = a "1"; a second row sits on top of the first)
 const FLOORS = {
@@ -282,8 +282,26 @@ function recipe(n) {
   if (s.st && s.cup === "hump") s.cup = "teeth";
   if (s.start !== "empty" && s.start !== "blobs" && (s.st || s.ice || s.bombs) && tok !== "clear") s.start = "empty";
   if (tok === "clear") { delete s.st; delete s.ice; delete s.bombs; }
+  // giant levels: make a 2048 / 4096 / 8192. Building one from 1s and 2s would take 300-800 throws, so they start
+  // with a head start (big blobs already in the cup) and the row drops bigger blobs. No stones / ice / bombs on top
+  const g = GIANT[n];
+  if (g) {
+    s.k = "make"; s.v = g.v; s.t = 0; s.head = g.head; s.drops = g.drops; s.start = "empty";
+    delete s.st; delete s.ice; delete s.bombs; delete s.bombRow;
+    if (s.cup && (g.v >= 12 || (s.cup !== "pockets" && s.cup !== "funnel"))) delete s.cup;
+    if (g.v >= 12) delete s.shape; // giant triangles / long blobs jam the cup
+    if (g.v >= 13) delete s.mov;   // so does a moving bar next to a 4096
+  }
   return s;
 }
+// n -> goal level (11 = 2048, 12 = 4096, 13 = 8192), head start blobs (floor rows), drops (1 = no 1s + one size up, 2 = two)
+const GIANT = {
+  150: { v: 11, head: [[9]], drops: 1 }, 200: { v: 11, head: [[9]], drops: 1 }, 232: { v: 11, head: [[9]], drops: 1 },
+  268: { v: 11, head: [[9]], drops: 1 }, 271: { v: 11, head: [[9]], drops: 1 }, 287: { v: 11, head: [[9]], drops: 1 },
+  237: { v: 12, head: [[10, 8]], drops: 1 }, 270: { v: 12, head: [[10, 8]], drops: 1 }, 280: { v: 12, head: [[10, 8]], drops: 1 },
+  290: { v: 13, head: [[12, 11]], drops: 2 }, 300: { v: 13, head: [[12, 11]], drops: 2 },
+};
+LV.GIANT = GIANT;
 
 function makeDef(n) {
   const s = n <= L.length ? L[n - 1] : recipe(n);
@@ -292,6 +310,7 @@ function makeDef(n) {
     n, chapter: c, boss: p === LV.PER - 1, kind: s.k, seed: n * 7717 + 11, limitKind: s.t ? "time" : "throws", start: s.start,
     cup: s.cup || null, shape: s.shape || null, wx: s.wx || [], st: s.st ? s.st.map((a) => a.slice()) : null,
     bombs: s.bombs ? s.bombs.map((a) => a.slice()) : null, bombRow: s.bombRow || null, bombRowN: s.bombRowN || 3, ice: s.ice ? s.ice.map((a) => a.slice()) : null,
+    head: s.head ? s.head.map((r) => r.slice()) : null, drops: s.drops || 0,
     goldP: s.goldP || 0, mov: s.mov || null, portal: s.portal || null, belt: s.belt || 0, beltFlip: s.beltFlip || 0, dark: s.dark || 0,
   };
   if (s.k === "make") d.lv = s.v;
@@ -302,6 +321,8 @@ function makeDef(n) {
   // the bot couldn't do it often enough: make the goal a bit easier (set by tools/limits.mjs)
   const e = EASE[n] || 0;
   for (let i = 0; i < e; i++) {
+    // giant levels keep their goal: bigger drops first, then a bigger head start
+    if (d.head) { if (d.drops < 3) d.drops++; else { const r = d.head[0]; r[r.length - 1] = Math.min(d.lv - 2, r[r.length - 1] + 1); } continue; }
     if (d.kind === "make") d.lv = Math.max(4, d.lv - 1);
     else if (d.kind === "makeN") { if (d.count > 2) d.count--; else d.lv = Math.max(3, d.lv - 1); }
     else if (d.kind === "score") d.score = Math.round(d.score * 0.8 / 50) * 50;
@@ -356,7 +377,8 @@ LV.limitText = (d) => d.limitKind === "time" ? "in " + Math.floor(d.limit / 60) 
 // the chips on the level card: what's special here
 LV.twistText = (d) => {
   const out = [];
-  if (d.floor) out.push(d.kind === "clear" ? "floor: " + d.floor.name : "starts with " + d.floor.name);
+  if (d.head) out.push("head start: " + d.head.flat().map((l) => C.NUMS[l]).join(" + "));
+  else if (d.floor) out.push(d.kind === "clear" ? "floor: " + d.floor.name : "starts with " + d.floor.name);
   else if (d.start === "empty") out.push("empty cup");
   else out.push("starts with blobs");
   if (d.cup) out.push("cup: " + CUPS[d.cup].name);
@@ -366,6 +388,7 @@ LV.twistText = (d) => {
   if (d.dark) out.push(d.dark >= 2 ? "pitch black" : "lights out");
   if (d.shape) out.push(SHAPE_NAMES[d.shape]);
   for (const w of d.wx) out.push(WEATHER[w]);
+  if (d.drops) out.push(d.drops >= 2 ? "huge drops, no 1s 2s or 4s" : "bigger drops, no 1s");
   if (d.st) out.push(d.st.length + (d.st.length === 1 ? " stone" : " stones"));
   if (d.ice) out.push(d.ice.length + " frozen");
   if (d.bombs) out.push(d.bombs.length + (d.bombs.length === 1 ? " bomb" : " bombs"));
@@ -423,6 +446,11 @@ LV.setup = (world, d) => {
     });
   };
   const has = d.st || d.ice || d.bombs;
+  if (d.drops) { world.spawnLo = d.drops >= 2 ? 3 : 1; world.spawnPlus = d.drops; }
+  if (d.head) {
+    world.placePattern(d.head); world.best = Math.max(world.best, 7);
+    for (const b of world.blobs) if (!b.onBar) b.head = true; // glow a little in the dark (twists.js drawDark)
+  }
   if (has && !d.floor) things();
   if (d.floor) {
     world.placePattern(d.floor.rows);

@@ -1277,7 +1277,7 @@ export class World {
         if (this.openLeft > 0 && n > 0) return;
         const side = k === 0 ? -1 : 1;
         let lvl;
-        if (this.openLeft > 0) { this.openLeft--; lvl = 0; }
+        if (this.openLeft > 0) { this.openLeft--; lvl = this.spawnLo || 0; } // "no 1s" levels open with their smallest size
         else {
           let near = null, bd = 1e9;
           for (const b of row) {

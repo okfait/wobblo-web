@@ -325,6 +325,7 @@ export function drawDark(g, world, R, time) {
     if (b.fresh > 0) hole(b.cx, b.cy, (90 + b.rr * 1.3) * k, min(1, b.fresh / 0.8));
     else if (b.gold) hole(b.cx, b.cy, b.rr + 34, 0.7);
     else if (b.bomb > 0) hole(b.cx, b.cy, b.rr + 26, 0.6);
+    else if (b.head) hole(b.cx, b.cy, b.rr + 30, deep ? 0.55 : 0.7);
   }
   for (const l of R.lights) hole(l.x, l.y, l.r * k * (0.6 + 0.4 * min(1, l.t / l.life * 3)), min(1, l.t / l.life * 1.6));
   if (!deep) for (const f of FLIES) {
