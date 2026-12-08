@@ -277,8 +277,13 @@ export class World {
     this.beltFlip = 0;     // seconds between direction flips (0 = never)
     this.goldP = 0;        // chance a new row blob is golden
     this.goldGot = 0;      // golden blobs merged
-    this.bombEvery = 0;    // every N-th new row blob is a bomb (0 = none)
+    this.goldEvery = 0;    // gold-goal levels: a golden row blob every ~N new blobs (steady, not luck)
+    this.goldWait = 2;     // new blobs until the next golden one
+    this.bombEvery = 0;    // a bomb joins the row every N throws (0 = none)
     this.bombFuse = 8;     // throws a row bomb gets
+    this.bombLeft = -1;    // row bombs still to come (-1 = no cap)
+    this.nextBomb = 0;     // throw count when the next row bomb shows up
+    this.throwN = 0;       // throws so far
     this.defused = 0;      // bombs merged away
     this.boom = null;      // the bomb that went off (game over)
     this.thawed = 0;       // frozen blobs thawed
@@ -1233,8 +1238,16 @@ export class World {
     b.tx = x;
     b.infl = C.BARA[level];
     this.spawnN++;
-    if (this.goldP && this.rnd(0, 999) < this.goldP * 1000) b.gold = 1;
-    if (this.bombEvery && this.spawnN > 2 && this.spawnN % this.bombEvery === 0) { b.bomb = this.bombFuse; b.bombMax = this.bombFuse; }
+    // row bombs: on a fixed beat (every N throws, a set number of them) so every try gets the same ones
+    if (this.bombEvery && this.bombLeft !== 0 && this.throwN >= (this.nextBomb || this.bombEvery)) {
+      b.bomb = this.bombFuse; b.bombMax = this.bombFuse;
+      this.nextBomb = this.throwN + this.bombEvery;
+      if (this.bombLeft > 0) this.bombLeft--;
+    }
+    if (b.bomb) { /* a bomb is never golden too */ }
+    else if (this.goldEvery) {
+      if (--this.goldWait <= 0) { b.gold = 1; this.goldWait = this.goldEvery + this.rnd(-1, 1); }
+    } else if (this.goldP && this.rnd(0, 999) < this.goldP * 1000) b.gold = 1;
     this.slot[side < 0 ? 0 : 1] = 1;
     bbox(b);
     return b;
@@ -1308,6 +1321,7 @@ export class World {
         if (o.bomb <= 0 && !this.boom) this.boom = o;
       }
     }
+    this.throwN++;
     b.onBar = false;
     b.sel = false;
     if (this.sel === b) this.sel = null;

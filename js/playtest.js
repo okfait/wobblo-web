@@ -21,22 +21,23 @@ addRO({ "playtest": "test", "test passed!": "test trecut!", "next test": "următ
 
 export const PT = {};
 // bump SET (and change LIST) for a new round of testing. old results stay in the save under their own set number
-PT.SET = 2;
+PT.SET = 3;
 // exp = how hard Claude meant it to be: 1 easy · 2 medium · 3 hard · 4 very hard
-// set 2 (map v4): after set 1 said "too easy" -> tighter limits, bigger goals, row bombs, calm conveyor. 3 retests (127, 140, 200)
+// set 3 (map v5): after set 2 -> gold on a steady beat, row bombs on a fixed schedule that fits the limit,
+// ice tighter, "out of throws" waits for merge chains. retests: 80, 140, 158, 265. rest = later chapters nobody tested yet
 PT.LIST = [
-  { n: 76, exp: 2 },   // deep freeze: 3x 64 with frozen blobs in the way
-  { n: 80, exp: 4 },   // deep freeze boss: thaw 3 tough frozen blobs
-  { n: 109, exp: 3 },  // lights out: points in pitch black
-  { n: 124, exp: 2 },  // conveyor: 4x 32 on the (now calm) belt
-  { n: 127, exp: 3 },  // conveyor: clear a 7-blob pile on a flipping belt (retest)
-  { n: 140, exp: 4 },  // frozen fuses boss: bombs + ice + bombs in the row (retest)
-  { n: 151, exp: 1 },  // golden storm opener: gold in heavy icy gravity
-  { n: 158, exp: 3 },  // golden storm: 11 gold with bombs in the wind
-  { n: 176, exp: 3 },  // warp speed: make a 256 against the clock with a portal
-  { n: 200, exp: 4 },  // the factory boss: make a 1024 (retest, way fewer throws)
-  { n: 230, exp: 4 },  // demolition boss: 5 bombs + stones + row bombs
-  { n: 265, exp: 3 },  // the gauntlet: 5x 64 in the dark with gold
+  { n: 80, exp: 4 },   // deep freeze boss: thaw the frozen blobs (retest, way fewer throws)
+  { n: 98, exp: 3 },   // moving parts: points with a sweeper bar (chains + the new "last merges" wait)
+  { n: 140, exp: 4 },  // frozen fuses boss: bombs + ice, row bombs every 5 throws now (retest)
+  { n: 158, exp: 3 },  // golden storm: 11 gold, gold every ~3rd blob now (retest)
+  { n: 190, exp: 4 },  // haunted cup boss: thaw 5 frozen in pitch black through a portal
+  { n: 210, exp: 4 },  // treasure vault boss: 16 gold behind stones + shelves
+  { n: 245, exp: 3 },  // blackout: bombs + stones in pitch black
+  { n: 250, exp: 4 },  // blackout boss: 5 bombs + 4 from the row, pitch black
+  { n: 265, exp: 3 },  // the gauntlet: 5x 64 in the dark (retest, fewer throws)
+  { n: 275, exp: 3 },  // nightmare: frozen blobs on a conveyor in a pocket cup
+  { n: 288, exp: 3 },  // the abyss: bombs in pitch black + row bombs
+  { n: 300, exp: 4 },  // wobblo summit: the final boss, make a 1024
 ];
 PT.EXP = ["", "easy", "medium", "hard", "very hard"];
 PT.EXP_COL = ["", "#5cf03a", "#3ec5ff", "#ff9a3c", "#ff4d5e"];

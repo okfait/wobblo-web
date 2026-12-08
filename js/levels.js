@@ -48,7 +48,7 @@ LV.CHAPTERS = [
 ];
 LV.PER = 10;
 LV.COUNT = LV.CHAPTERS.length * LV.PER;
-LV.VERSION = 4; // bump when the level list / limits change (shows up in "copy my stats")
+LV.VERSION = 5; // bump when the level list / limits change (shows up in "copy my stats")
 
 // floor layouts (rows of blob levels, 0 = a "1"; a second row sits on top of the first)
 const FLOORS = {
@@ -320,6 +320,9 @@ function makeDef(n) {
   if (d.kind === "bombs") d.bombsN = d.bombs.length + (d.bombRow ? d.bombRowN : 0); // bosses: the row keeps sending more
   if (d.kind === "ice") d.iceN = d.ice.length;
   d.limit = LIMITS[n] || (d.limitKind === "time" ? 120 : 40);
+  // row bombs come on a beat that fits the limit: all of them show up by ~70% of your throws
+  // (before, the last one could arrive after you'd run out = the goal was luck)
+  if (d.bombRow) d.bombEvery = Math.max(4, Math.min(d.bombRow[0], Math.floor(d.limit * 0.7 / d.bombRowN)));
   d.reward = 30 + Math.min(n, 120) * 6 + Math.max(0, n - 120) * 2 + (d.boss ? 100 + c * 10 : 0);
   return d;
 }
@@ -366,13 +369,13 @@ LV.twistText = (d) => {
   if (d.st) out.push(d.st.length + (d.st.length === 1 ? " stone" : " stones"));
   if (d.ice) out.push(d.ice.length + " frozen");
   if (d.bombs) out.push(d.bombs.length + (d.bombs.length === 1 ? " bomb" : " bombs"));
-  if (d.bombRow) out.push("bombs in the row");
+  if (d.bombRow) out.push("+" + d.bombRowN + " row bombs, 1 every " + d.bombEvery + " throws");
   if (d.goldP && d.kind !== "gold") out.push("golden blobs");
   if (d.kind === "clear") out.push("merge every glowing blob");
   if (d.kind === "stones") out.push("merge next to stones to crack them");
   if (d.kind === "ice") out.push("merge next to ice to thaw it");
   if (d.bombs) out.push("merge next to bombs before they blow");
-  if (d.kind === "gold") out.push("merge golden blobs");
+  if (d.kind === "gold") out.push("1 in ~" + LV.GOLD_EVERY + " new blobs is gold");
   return out.join("  ·  ");
 };
 
@@ -393,7 +396,8 @@ LV.setup = (world, d) => {
   if (d.portal) world.portals = PORTALS[d.portal].p.map(([ax, ay, bx, by, r]) => ({ ax, ay, bx, by, r }));
   if (d.belt) { world.belt = d.belt; world.beltFlip = d.beltFlip; }
   if (d.goldP) world.goldP = d.goldP;
-  if (d.bombRow) { world.bombEvery = d.bombRow[0]; world.bombFuse = d.bombRow[1]; }
+  if (d.kind === "gold") { world.goldEvery = LV.GOLD_EVERY; world.goldWait = 2; }
+  if (d.bombRow) { world.bombEvery = d.bombEvery; world.bombFuse = d.bombRow[1]; world.bombLeft = d.bombRowN; world.nextBomb = d.bombEvery; }
   if (d.dark) world.dark = d.dark;
   if (d.shape) world.shapes = d.shape === "mix" ? (l) => MIX[l % MIX.length] : () => d.shape;
   for (const w of d.wx) {
@@ -463,4 +467,5 @@ LV.stars = (d, left) => {
 // extra throws / time when you run out (coins, price doubles)
 LV.EXTRA = { throws: 5, time: 30 };
 LV.COMBO_SCORE = 1.3;
+LV.GOLD_EVERY = 3; // gold-goal levels: a golden row blob every 2-4 new blobs
 LV.EXTRA_COST = [150, 300, 600];

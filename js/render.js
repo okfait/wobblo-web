@@ -349,7 +349,12 @@ export class Renderer {
     const out = t < OUT0 ? 0 : min(1, (t - OUT0) / (OUT1 - OUT0));
     const outE = out * out * (3 - 2 * out);
     const cx = (this.ox + CW * this.scale / 2) * dpr;
-    const fs = min(CW * this.scale * 0.16, 76) * dpr;
+    let fs = min(CW * this.scale * 0.16, 76) * dpr;
+    // long titles ("test · level 140") shrink to fit the cup / phone width instead of running off screen
+    g.font = "900 " + fs + "px " + FONT;
+    const maxW = min(CW * this.scale, innerWidth) * dpr * 0.86;
+    const tw0 = g.measureText(I.title).width + fs * 0.15;
+    if (tw0 > maxW) fs *= maxW / tw0;
     const cy = (this.oy + CH * this.scale * 0.42) * dpr - outE * fs * 0.6;
     g.save();
     g.textAlign = "left"; g.textBaseline = "middle";
@@ -468,8 +473,15 @@ export class Renderer {
     if (ia < 1) g.globalAlpha = ia;
     this.drawCup(world, ui);
     this.tt = (this.tt || 0) + dt;
-    if (world && world.obst) drawTwistBg(g, world, this.cup, this.tt);
-    if (world) { drawBelt(g, world, this.tt); drawPortals(g, world, this.tt); drawHubs(g, world); }
+    if (world) {
+      // every twist overlay (icy floor tint, wind, bars, conveyor, portals) stays inside the cup's own
+      // shape: the icy floor used to be a plain rectangle that poked out past the round bottom corners
+      g.save();
+      cupInside(g); g.clip();
+      if (world.obst) drawTwistBg(g, world, this.cup, this.tt);
+      drawBelt(g, world, this.tt); drawPortals(g, world, this.tt); drawHubs(g, world);
+      g.restore();
+    }
     if (world) {
       g.save();
       g.beginPath();
@@ -555,16 +567,22 @@ export class Renderer {
       pill(g, k === 0 ? WL : WR - ww, 8, ww, 8);
       g.fillStyle = r > 0.97 ? "#e6e6e6" : "#8a8a8a"; g.fill();
     }
-    // bumpers (pads): soft round bumps with rounded corners where they meet the wall
+    // bumpers (pads): only the part poking out of the wall gets drawn (its own path, not a clip: on iPhone
+    // the full ring's outline sometimes showed outside the cup, hugging the wall)
     g.save();
     g.beginPath(); g.rect(WL, WT, WR - WL, WB - WT); g.clip();
     for (let k = 0; k < 2; k++) {
       const o = world.bumpers[k];
       const hot = min(1, o.d / C.B_MAX);
       const bx = world.bumperX(k);
-      padPath(g, k, bx);
+      const inX = k === 0 ? WL - bx : bx - WR; // signed distance from the pad centre to the wall (inside = negative)
+      if (inX >= C.BR - 0.5) continue;        // pushed all the way into the wall
+      const a = Math.acos(max(-1, min(1, inX / C.BR)));
+      const a0 = k === 0 ? -a : PI - a, a1 = k === 0 ? a : PI + a;
+      g.beginPath(); g.arc(bx, C.PORT_Y, C.BR, a0, a1); g.closePath();
       const col = lerpHex(BUMP_COL, "#e2544a", hot);
       g.fillStyle = col; g.fill();
+      g.beginPath(); g.arc(bx, C.PORT_Y, C.BR, a0, a1); g.lineCap = "butt";
       g.lineWidth = 5; g.strokeStyle = "#3a3a46"; g.stroke();
       // soft shine on the round side
       g.beginPath();

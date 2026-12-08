@@ -603,6 +603,7 @@ let hapL = 0, hapP = 1;
 function handleEvents() {
   let played = 0;
   hapL = 0;
+  if (world.events.length && run) run.lastMergeT = run.t; // "out of throws" waits while merges keep coming
   for (const ev of world.events) {
     // quick merges one after another = combo: x2, x3 ... points (popup top-right of the cup)
     const mult = comboHit(run.combo, world.time);
@@ -822,14 +823,29 @@ function endRunStats() {
 }
 
 // ------------------------------------------------------------------ input
-let pressX = 0, pressY = 0, zipStep = -1, activePointer = null, dragK = 1;
+let pressX = 0, pressY = 0, zipStep = -1, activePointer = null, dragK = 1, pressTouch = false;
 const AIM_NOTES = [0, 2, 4, 7, 9, 12];
 // drag length is measured on screen. phones need a longer drag for full power (small screen, fast thumbs),
 // so a touch drag counts as if the cup was at least TOUCH_SCALE big.
 const TOUCH_SCALE = 1.22;
+// touch: full power has to fit on the screen in the direction you drag. a side throw only has the room
+// between your finger and the screen edge (~half the phone), so it used to max out around 50% power
+function roomK(dx, dy) {
+  if (!pressTouch) return 1;
+  const l = Math.sqrt(dx * dx + dy * dy);
+  if (l < 6) return 1;
+  const ex = dx / l, ey = dy / l, m = 14;
+  const W = window.innerWidth, H = window.innerHeight;
+  let t = 1e9;
+  if (ex > 0.02) t = Math.min(t, (W - m - pressX) / ex); else if (ex < -0.02) t = Math.min(t, (pressX - m) / -ex);
+  if (ey > 0.02) t = Math.min(t, (H - m - pressY) / ey); else if (ey < -0.02) t = Math.min(t, (pressY - m) / -ey);
+  const full = C.THROW_MAX_DRAG * dragK;      // px of drag for full power
+  const fit = Math.max(80, t * 0.9);          // what actually fits before your finger hits the edge
+  return fit < full ? full / fit : 1;
+}
 function aimAt(sx, sy, quiet) {
   const dx = sx - pressX, dy = sy - pressY;
-  const len = Math.sqrt(dx * dx + dy * dy) / dragK;
+  const len = Math.sqrt(dx * dx + dy * dy) / dragK * roomK(dx, dy);
   if (len > 1) ui.aim.ang = Math.atan2(dy, dx);
   const [x, y] = R.toArena(sx, sy);
   ui.aim.len = len; ui.aim.px = x; ui.aim.py = y;
@@ -879,6 +895,7 @@ cv.addEventListener("pointerdown", (e) => {
   if (hit) world.pick = hit; // tapping a blob keeps it picked
   pressX = e.clientX; pressY = e.clientY;
   dragK = touch ? Math.max(R.scale, TOUCH_SCALE) : R.scale;
+  pressTouch = touch;
   ui.maxLen = 0;
   world.lockSel = b;
   ui.sel = b; ui.dragging = true; ui.hov = null;
@@ -1138,7 +1155,7 @@ function updateDailyHud() {
     const [h, need] = LV.progress(d, run, score);
     const isTime = d.limitKind === "time";
     const leftN = isTime ? Q.mmss(Math.max(0, timeLeft())) : String(Math.max(0, throwsLeft()));
-    const key = d.n + "|" + leftN + "|" + h + "|" + lvl.extra;
+    const key = d.n + "|" + leftN + "|" + h + "|" + lvl.extra + "|" + (lvl.settling ? 1 : 0);
     if (key === hudKey) return;
     const first = !hudKey.startsWith(d.n + "|");
     hudKey = key;
@@ -1164,6 +1181,8 @@ function updateDailyHud() {
     lim.textContent = leftN;
     const low = isTime ? timeLeft() < 15 : throwsLeft() <= 3;
     lh.querySelector(".lt.lim").classList.toggle("low", low);
+    // out of throws but merges are still going: say so (the fail waits for them)
+    if (!isTime) lh.querySelector(".lvLimL").textContent = lvl.settling ? "last merges…" : "throws left";
     if (!first && was !== leftN && !isTime) { lim.classList.remove("bump"); void lim.offsetWidth; lim.classList.add("bump"); }
     return;
   }
@@ -1264,8 +1283,35 @@ function levelTick(dt) {
   }
   if (world.boom) { kaboom(world.boom); levelEnd(false, "kaboom!"); return; }
   if (d.limitKind === "time" && timeLeft() <= 0) { levelEnd(false, "time's up!"); return; }
-  // out of throws: give the last blob a few seconds to land and merge
-  if (d.limitKind === "throws" && throwsLeft() <= 0 && lvl.endT != null && run.t - lvl.endT > 3) levelEnd(false, "out of throws!");
+  // out of throws: don't fail while the cup is still doing something. wait for the last blob to land,
+  // for a merge chain to finish (2 -> 4 -> 8 ...) and, on levels with moving parts, for same numbers
+  // that are about to be pushed together. hard cap so it can't hang forever
+  if (d.limitKind === "throws" && throwsLeft() <= 0 && lvl.endT != null) {
+    const since = run.t - lvl.endT;
+    const quiet = run.t - Math.max(lvl.endT, run.lastMergeT || 0);
+    const moving = !!(world.movers || world.belt || world.portals || world.gust);
+    const pair = chainChance(moving);
+    const calm = since > 2.5 && quiet > 1.6;
+    const done = (calm && !pair) || quiet > (moving ? 7 : 4) || since > 30;
+    lvl.settling = !done && since > 1.2;
+    if (done) { lvl.settling = false; levelEnd(false, "out of throws!"); }
+  }
+}
+// could something still merge without another throw? two same numbers (out of the row, not stone/ice)
+// touching or nearly touching. on levels with moving bars / a conveyor / portals / wind, same numbers
+// a bit further apart count too (the cup can still push them together)
+function chainChance(moving) {
+  const gap = moving ? 70 : 14;
+  const bl = world.blobs.filter((b) => !b.onBar && !b.stone && !b.ice);
+  for (let i = 0; i < bl.length; i++) {
+    const A = bl[i];
+    for (let j = i + 1; j < bl.length; j++) {
+      const B = bl[j];
+      if (A.level !== B.level && !A.wild && !B.wild) continue;
+      if (A.maxx + gap > B.minx && B.maxx + gap > A.minx && A.maxy + gap > B.miny && B.maxy + gap > A.miny) return true;
+    }
+  }
+  return false;
 }
 // a bomb's fuse ran out: big bang where it was
 function kaboom(b) {
@@ -2231,5 +2277,5 @@ document.fonts?.ready?.then(() => R.views.clear());
 boot();
 // test hook (only with ?debug in the address)
 if (location.search.includes("debug")) {
-  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n) { startGame(m, n); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot, view(v) { view(v); }, card(n) { levelCard(n); }, spin() { spinCard(); }, force(i) { spinForce = i; }, tickets(n) { save.tickets = n; }, get tut() { return tut; }, set spinDay(d) { save.spin.day = d; }, end(won, why) { levelEnd(won, why); }, over() { if (world) world.over = true; } };
+  window.__w = { get world() { return world; }, save, kill() { if (world) world.over = true; }, coins(n) { save.coins += n; refreshChips(); store(true); }, win() { if (run) { run.maxL = 99; run.madeAt = 99; run.merges = 999; score += 1e6; } }, throwsOut() { if (run && lvl) { run.throws = lvl.d.limit + lvl.extra; lvl.endT = run.t - 5; } }, get lvl() { return lvl; }, start(m, n, o) { startGame(m, n, o); }, get ui() { return ui; }, get R() { return R; }, get J() { return J; }, scoreSpot, view(v) { view(v); }, card(n) { levelCard(n); }, spin() { spinCard(); }, force(i) { spinForce = i; }, tickets(n) { save.tickets = n; }, get tut() { return tut; }, set spinDay(d) { save.spin.day = d; }, end(won, why) { levelEnd(won, why); }, over() { if (world) world.over = true; } };
 }
